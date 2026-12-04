@@ -3,77 +3,102 @@ import { AnimatePresence, motion } from 'motion/react';
 import { FloatingDock } from '@/components/layout/FloatingDock';
 import { LargeHeader } from '@/components/layout/LargeHeader';
 import { PwaInstallBanner } from '@/components/layout/PwaInstallBanner';
-import { AiAssistantSheet } from '@/features/ai/AiAssistantSheet';
+import { PwaUpdateBanner } from '@/components/layout/PwaUpdateBanner';
+import { WidgetErrorBoundary } from '@/components/shared/ErrorBoundaries';
 import { HubTab } from '@/features/hub/HubTab';
-import { IosShortcutGuideSheet } from '@/features/hub/IosShortcutGuideSheet';
 import { LedgerTab } from '@/features/ledger/LedgerTab';
 import { OverviewTab } from '@/features/overview/OverviewTab';
 import { QuickAddSheet } from '@/features/quick-add/QuickAddSheet';
-import { SecuritySettingsSheet } from '@/features/security/SecuritySettingsSheet';
-import { WalletManagerSheet } from '@/features/wallets/WalletManagerSheet';
-import { useFinanceSummary } from '@/hooks/useFinanceSummary';
+import { useCycleViewModel } from '@/hooks/useCycleViewModel';
 import { useUIStore, type AppTabId } from '@/stores/useUIStore';
 
+// Tách gói lazy-load các màn hình & Sheet ít mở lúc khởi động để giảm tối đa bundle khởi chạy trên Safari iOS!
 const AnalyticsTabLazy = lazy(() =>
   import('@/features/analytics/AnalyticsTab').then((m) => ({
     default: m.AnalyticsTab,
   }))
 );
-
 const FinanceWrappedModalLazy = lazy(() =>
   import('@/features/wrapped/FinanceWrappedModal').then((m) => ({
     default: m.FinanceWrappedModal,
+  }))
+);
+const WalletManagerSheetLazy = lazy(() =>
+  import('@/features/wallets/WalletManagerSheet').then((m) => ({
+    default: m.WalletManagerSheet,
+  }))
+);
+const AiAssistantSheetLazy = lazy(() =>
+  import('@/features/ai/AiAssistantSheet').then((m) => ({
+    default: m.AiAssistantSheet,
+  }))
+);
+const SecuritySettingsSheetLazy = lazy(() =>
+  import('@/features/security/SecuritySettingsSheet').then((m) => ({
+    default: m.SecuritySettingsSheet,
+  }))
+);
+const IosShortcutGuideSheetLazy = lazy(() =>
+  import('@/features/hub/IosShortcutGuideSheet').then((m) => ({
+    default: m.IosShortcutGuideSheet,
+  }))
+);
+const BackupImportSheetLazy = lazy(() =>
+  import('@/features/hub/BackupImportSheet').then((m) => ({
+    default: m.BackupImportSheet,
   }))
 );
 
 const TAB_TITLES: Record<AppTabId, { title: string; subtitle: string }> = {
   overview: {
     title: 'Tổng quan',
-    subtitle: 'Trung tâm chỉ huy tài chính sinh viên',
+    subtitle: 'Sổ cái phản chiếu chuẩn Double-Entry',
   },
   ledger: {
-    title: 'Sổ giao dịch',
-    subtitle: 'Tìm kiếm, lọc & vuốt nhanh từng khoản',
+    title: 'Sổ cái',
+    subtitle: 'Tìm toàn lịch sử & lọc theo hành vi dòng tiền',
   },
   analytics: {
     title: 'Phân tích',
-    subtitle: '6 biểu đồ dòng tiền & thói quen chuyên sâu',
+    subtitle: 'Chống nhiễu chi cố định & phân tích khung giờ',
   },
   hub: {
     title: 'Tiện ích',
-    subtitle: 'VietQR đòi nợ, Hũ tiết kiệm, AI & Bảo mật',
+    subtitle: 'Hũ phong bì, Sổ nợ kép, Sao lưu AES-256 & AI',
   },
 };
 
 export function AppShell() {
-  const { activeTab, selectedMonth, wrappedModalOpen } = useUIStore();
-  const [scrolled, setScrolled] = useState(false);
+  const {
+    activeTab,
+    selectedCycle,
+    walletManagerOpen,
+    wrappedModalOpen,
+    aiSheetOpen,
+    securitySheetOpen,
+    shortcutGuideOpen,
+    backupImportOpen,
+  } = useUIStore();
+
+  // Vùng trễ Hysteresis (>64px thu gọn, <32px mở lại) chống rung giật khi cuộn (trị P1-18!)
+  const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const summary = useFinanceSummary(selectedMonth);
+  const vm = useCycleViewModel(selectedCycle);
 
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const top = e.currentTarget.scrollTop;
-    if (top > 28 && !scrolled) setScrolled(true);
-    else if (top <= 18 && scrolled) setScrolled(false);
+    if (top > 64 && !headerCollapsed) setHeaderCollapsed(true);
+    else if (top < 32 && headerCollapsed) setHeaderCollapsed(false);
   };
-
-  if (!summary) {
-    return (
-      <div className="h-full w-full flex items-center justify-center">
-        <div className="w-8 h-8 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
-      </div>
-    );
-  }
 
   const headerMeta = TAB_TITLES[activeTab];
 
   return (
     <div
       vaul-drawer-wrapper=""
-      className="relative h-dvh sm:h-full w-full flex flex-col bg-app-bg overflow-hidden"
+      className="relative h-full w-full flex flex-col bg-app-bg overflow-hidden"
     >
-      {/* Vùng cuộn chính với hiệu ứng thu gọn Large Title */}
       <div
         ref={scrollRef}
         onScroll={handleScroll}
@@ -82,58 +107,86 @@ export function AppShell() {
         <LargeHeader
           title={headerMeta.title}
           subtitle={headerMeta.subtitle}
-          scrolled={scrolled}
-          settings={summary.settings}
-          showMonthPicker={activeTab !== 'hub'}
+          cycleLabel={vm.cycleWindow.label}
+          collapsed={headerCollapsed}
+          showCyclePicker={activeTab !== 'hub'}
         />
 
+        <PwaUpdateBanner />
         <PwaInstallBanner />
 
         <AnimatePresence mode="wait" initial={false}>
           <motion.main
             key={activeTab}
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
           >
-            {activeTab === 'overview' && <OverviewTab data={summary} />}
-            {activeTab === 'ledger' && <LedgerTab data={summary} />}
-            {activeTab === 'analytics' && (
-              <Suspense
-                fallback={
-                  <div className="py-16 flex justify-center">
-                    <div className="w-7 h-7 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
-                  </div>
-                }
-              >
-                <AnalyticsTabLazy data={summary} />
-              </Suspense>
+            {activeTab === 'overview' && (
+              <WidgetErrorBoundary name="Tab Tổng quan">
+                <OverviewTab vm={vm} />
+              </WidgetErrorBoundary>
             )}
-            {activeTab === 'hub' && <HubTab data={summary} />}
+            {activeTab === 'ledger' && (
+              <WidgetErrorBoundary name="Tab Sổ cái">
+                <LedgerTab vm={vm} />
+              </WidgetErrorBoundary>
+            )}
+            {activeTab === 'analytics' && (
+              <WidgetErrorBoundary name="Tab Phân tích">
+                <Suspense
+                  fallback={
+                    <div className="py-16 flex justify-center">
+                      <div className="w-7 h-7 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
+                    </div>
+                  }
+                >
+                  <AnalyticsTabLazy vm={vm} />
+                </Suspense>
+              </WidgetErrorBoundary>
+            )}
+            {activeTab === 'hub' && (
+              <WidgetErrorBoundary name="Tab Tiện ích">
+                <HubTab vm={vm} />
+              </WidgetErrorBoundary>
+            )}
           </motion.main>
         </AnimatePresence>
       </div>
 
-      {/* Thanh điều hướng kính mờ dưới ngón cái (Thumb-zone) */}
       <FloatingDock />
 
-      {/* Hệ thống Vaul Bottom Sheets & Story Modals toàn cục */}
-      <QuickAddSheet
-        wallets={summary.wallets}
-        categories={summary.categories}
-      />
-      <WalletManagerSheet
-        wallets={summary.wallets}
-        privacyMode={summary.settings.privacyMode}
-      />
-      <AiAssistantSheet data={summary} />
-      <SecuritySettingsSheet settings={summary.settings} />
-      <IosShortcutGuideSheet />
+      <QuickAddSheet />
 
+      {walletManagerOpen && (
+        <Suspense fallback={null}>
+          <WalletManagerSheetLazy />
+        </Suspense>
+      )}
+      {aiSheetOpen && (
+        <Suspense fallback={null}>
+          <AiAssistantSheetLazy vm={vm} />
+        </Suspense>
+      )}
+      {securitySheetOpen && (
+        <Suspense fallback={null}>
+          <SecuritySettingsSheetLazy />
+        </Suspense>
+      )}
+      {shortcutGuideOpen && (
+        <Suspense fallback={null}>
+          <IosShortcutGuideSheetLazy />
+        </Suspense>
+      )}
+      {backupImportOpen && (
+        <Suspense fallback={null}>
+          <BackupImportSheetLazy />
+        </Suspense>
+      )}
       {wrappedModalOpen && (
         <Suspense fallback={null}>
-          <FinanceWrappedModalLazy data={summary} />
+          <FinanceWrappedModalLazy vm={vm} />
         </Suspense>
       )}
     </div>

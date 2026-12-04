@@ -1,14 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Backspace, Fingerprint, LockKey } from '@phosphor-icons/react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { motion } from 'motion/react';
 import { toast } from 'sonner';
-import { db } from '@/db';
 import { useHaptics } from '@/hooks/useHaptics';
-import {
-  hashPinCode,
-  verifyFaceIdPasskey,
-} from '@/lib/security/appLock';
+import { hashPinCode, verifyFaceIdPasskey } from '@/lib/security/appLock';
+import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
 
@@ -17,26 +13,64 @@ interface AppLockGuardProps {
 }
 
 /**
- * Màn hình Khóa PIN 4 số chuẩn iOS + Mở khóa nhanh bằng Face ID (WebAuthn)
+ * Màn chắn nhìn trộm PIN 4 số + Face ID (WebAuthn) — trị triệt để P1-16:
+ * - Lắng nghe `visibilitychange`: tự khóa lại sau `pinLockTimeoutMinutes` (0 / 1 / 5 phút) khi app ẩn nền!
+ * - Bật màn mờ chống nhìn trộm trong App Switcher của iOS khi `visibilityState === 'hidden'`.
+ * - Khóa tạm 30 giây nếu nhập sai liên tiếp 5 lần.
  */
 export function AppLockGuard({ children }: AppLockGuardProps) {
-  const settings = useLiveQuery(() => db.settings.get('default'), []);
+  const settings = useLedgerStore((s) => s.settings);
   const { appUnlocked, setAppUnlocked } = useUIStore();
   const { triggerLight, triggerSuccess } = useHaptics();
 
   const [pinInput, setPinInput] = useState('');
   const [shake, setShake] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockoutUntil, setLockoutUntil] = useState(0);
+  const [veilActive, setVeilActive] = useState(false);
+  const hiddenAtRef = useRef<number | null>(null);
 
-  const hasPin = Boolean(settings?.pinHash);
+  const hasPin = Boolean(settings.pinHash);
 
   useEffect(() => {
-    if (settings && !settings.pinHash) {
+    if (!hasPin) {
       setAppUnlocked(true);
     }
-  }, [settings, setAppUnlocked]);
+  }, [hasPin, setAppUnlocked]);
+
+  // Lắng nghe chuyển app nền trên iPhone 13 để làm mờ màn hình & tự khóa theo timeout
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtRef.current = Date.now();
+        if (hasPin || settings.privacyMode) {
+          setVeilActive(true);
+        }
+      } else {
+        setVeilActive(false);
+        if (hasPin && hiddenAtRef.current !== null) {
+          const elapsedMin = (Date.now() - hiddenAtRef.current) / 60_000;
+          const timeoutMin = settings.pinLockTimeoutMinutes ?? 1;
+          if (elapsedMin >= timeoutMin) {
+            setAppUnlocked(false);
+          }
+        }
+        hiddenAtRef.current = null;
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () =>
+      document.removeEventListener('visibilitychange', handleVisibility);
+  }, [hasPin, settings.privacyMode, settings.pinLockTimeoutMinutes, setAppUnlocked]);
 
   const handleDigit = async (digit: string) => {
-    if (pinInput.length >= 4 || !settings?.pinHash) return;
+    if (Date.now() < lockoutUntil) {
+      const sec = Math.ceil((lockoutUntil - Date.now()) / 1000);
+      toast.error(`Tạm khóa ${sec} giây do nhập sai nhiều lần`);
+      return;
+    }
+    if (pinInput.length >= 4 || !settings.pinHash) return;
     triggerLight();
     const next = pinInput + digit;
     setPinInput(next);
@@ -46,10 +80,17 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
       if (hashed === settings.pinHash) {
         triggerSuccess();
         setPinInput('');
+        setFailedAttempts(0);
         setAppUnlocked(true);
       } else {
+        const nextFails = failedAttempts + 1;
+        setFailedAttempts(nextFails);
+        if (nextFails >= 5) {
+          setLockoutUntil(Date.now() + 30_000);
+          toast.error('Nhập sai 5 lần — tạm khóa 30 giây');
+        }
         setShake(true);
-        setTimeout(() => {
+        window.setTimeout(() => {
           setShake(false);
           setPinInput('');
         }, 420);
@@ -69,7 +110,15 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
     }
   };
 
-  if (!settings) return null;
+  if (veilActive) {
+    return (
+      <div className="h-full w-full bg-black/95 backdrop-blur-3xl flex flex-col items-center justify-center gap-2 text-zinc-400">
+        <LockKey size={32} weight="duotone" className="text-emerald-400" />
+        <p className="text-xs font-bold">VibeVí đang ẩn màn hình</p>
+      </div>
+    );
+  }
+
   if (!hasPin || appUnlocked) return <>{children}</>;
 
   return (
@@ -79,13 +128,12 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
           <LockKey size={24} weight="duotone" />
         </div>
         <h1 className="text-lg font-extrabold tracking-tight">
-          Nhập mật mã VibeVí
+          Mở khóa VibeVí
         </h1>
         <p className="text-xs text-zinc-400">
-          Dữ liệu tài chính cá nhân được bảo vệ trên thiết bị
+          Lớp chắn nhìn trộm bảo vệ sổ thu chi cá nhân
         </p>
 
-        {/* 4 chấm tròn chuẩn khóa màn hình iOS */}
         <motion.div
           animate={shake ? { x: [-10, 10, -8, 8, 0] } : { x: 0 }}
           transition={{ duration: 0.35 }}
@@ -105,7 +153,6 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
         </motion.div>
       </div>
 
-      {/* Bàn phím tròn kính mờ chuẩn iOS Lock Screen */}
       <div className="grid grid-cols-3 gap-5 max-w-[264px] w-full mb-4">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
           <button
@@ -118,12 +165,11 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
           </button>
         ))}
 
-        {/* Nút Face ID */}
         <div className="flex items-center justify-center">
           {settings.biometricEnabled && (
             <button
               type="button"
-              onClick={handleFaceIdUnlock}
+              onClick={() => void handleFaceIdUnlock()}
               aria-label="Mở khóa bằng Face ID"
               className="w-[72px] h-[72px] rounded-full bg-emerald-500/15 text-emerald-400 flex items-center justify-center active:scale-95 transition cursor-pointer"
             >

@@ -1,7 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { db, ensureDatabaseInitialized } from '@/db';
-import { DEFAULT_USER_SETTINGS } from '@/db/defaults';
+import { useEffect, type ReactNode } from 'react';
+import { resolveActiveCycleFromSettings } from '@/domain/finance/cycleAnalytics';
+import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 
 interface DatabaseProviderProps {
@@ -9,37 +8,52 @@ interface DatabaseProviderProps {
 }
 
 /**
- * Khởi tạo IndexedDB (Dexie), xin quyền Persistent Storage bảo vệ dữ liệu trên Safari iOS,
- * đồng bộ Theme (OLED Dark / Crisp Light / System) và đọc URL Deep-Link cho iOS Shortcuts.
+ * Khởi tạo In-Memory Read Model từ Multi-Tenant Dexie (`vibevidb_prod` / `vibevidb_demo`),
+ * xin khóa Persistent Storage chống iOS WebKit Storage Eviction + theo dõi dung lượng bộ nhớ,
+ * đồng bộ Theme Sáng/Tối và đọc URL Deep-Link an toàn.
  */
 export function DatabaseProvider({ children }: DatabaseProviderProps) {
-  const [ready, setReady] = useState(false);
-  const { openQuickAdd, setStoragePersisted } = useUIStore();
+  const hydrated = useLedgerStore((s) => s.hydrated);
+  const settings = useLedgerStore((s) => s.settings);
+  const hydrate = useLedgerStore((s) => s.hydrate);
 
-  const settings = useLiveQuery(
-    () => db.settings.get('default'),
-    [],
-    DEFAULT_USER_SETTINGS
-  );
+  const openQuickAdd = useUIStore((s) => s.openQuickAdd);
+  const setStorageInfo = useUIStore((s) => s.setStorageInfo);
+  const setSelectedCycle = useUIStore((s) => s.setSelectedCycle);
 
-  // 1. Khởi tạo DB + Xin khóa bộ nhớ bền vững trên WebKit iOS + Đọc Deep-Link
+  // 1. Nạp In-Memory Read Model + Xin khóa Storage bền vững + Đọc Deep-Link
   useEffect(() => {
     let mounted = true;
 
     async function bootstrap() {
-      await ensureDatabaseInitialized();
+      await hydrate();
 
-      if (navigator.storage && navigator.storage.persist) {
+      const activeSettings = useLedgerStore.getState().settings;
+      setSelectedCycle(
+        resolveActiveCycleFromSettings(activeSettings.cycleAnchorDay)
+      );
+
+      // Chống iOS Safari Storage Eviction + theo dõi dung lượng sử dụng
+      if (navigator.storage) {
         try {
-          const persisted = await navigator.storage.persist();
-          if (mounted) setStoragePersisted(persisted);
+          const persisted = navigator.storage.persist
+            ? await navigator.storage.persist()
+            : false;
+          const est = navigator.storage.estimate
+            ? await navigator.storage.estimate()
+            : undefined;
+          if (mounted) {
+            setStorageInfo({
+              persisted,
+              usageBytes: est?.usage,
+              quotaBytes: est?.quota,
+            });
+          }
         } catch {
-          if (mounted) setStoragePersisted(false);
+          if (mounted) setStorageInfo({ persisted: false });
         }
       }
 
-      // Hỗ trợ URL Deep-link cho iOS Back Tap Shortcut:
-      // VD: /?action=quick-add&text=trà+sữa+35k+momo hoặc /?action=quick-add&amount=45000&note=Phở
       const params = new URLSearchParams(window.location.search);
       if (params.get('action') === 'quick-add') {
         const text = params.get('text') ?? undefined;
@@ -49,24 +63,19 @@ export function DatabaseProvider({ children }: DatabaseProviderProps) {
         const note = params.get('note') ?? undefined;
 
         openQuickAdd({ text, amount, note });
-
-        // Xóa query khỏi thanh địa chỉ sau khi đã bắt để F5 không tự mở lại
-        const cleanUrl = window.location.pathname;
-        window.history.replaceState({}, '', cleanUrl);
+        window.history.replaceState({}, '', window.location.pathname);
       }
-
-      if (mounted) setReady(true);
     }
 
     void bootstrap();
     return () => {
       mounted = false;
     };
-  }, [openQuickAdd, setStoragePersisted]);
+  }, [hydrate, openQuickAdd, setStorageInfo, setSelectedCycle]);
 
   // 2. Đồng bộ Theme lên thẻ <html> ngay tức thì
   useEffect(() => {
-    const activeTheme = settings?.theme ?? 'dark';
+    const activeTheme = settings.theme ?? 'dark';
     const root = document.documentElement;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -79,16 +88,16 @@ export function DatabaseProvider({ children }: DatabaseProviderProps) {
     applyTheme();
     mq.addEventListener('change', applyTheme);
     return () => mq.removeEventListener('change', applyTheme);
-  }, [settings?.theme]);
+  }, [settings.theme]);
 
-  if (!ready) {
+  if (!hydrated) {
     return (
       <div className="min-h-dvh w-full bg-black flex flex-col items-center justify-center gap-3 text-zinc-400">
         <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-2xl animate-pulse">
           💸
         </div>
-        <p className="text-xs font-medium tracking-wide">
-          Đang mở két dữ liệu Local-First...
+        <p className="text-xs font-semibold tracking-wide">
+          Đang nạp Sổ cái Kép vào bộ nhớ...
         </p>
       </div>
     );

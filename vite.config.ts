@@ -29,7 +29,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // Chế độ prompt: hỏi người dùng trước khi tải lại app, tránh mất form đang gõ dở!
+      registerType: 'prompt',
       includeAssets: [
         'favicon.svg',
         'icons/apple-touch-icon.png',
@@ -37,10 +38,10 @@ export default defineConfig({
         'icons/icon-512.png',
       ],
       manifest: {
-        name: 'VibeVí — Quản lý Thu Chi Sinh Viên',
+        name: 'VibeVí — Sổ Cái Thu Chi Cá Nhân',
         short_name: 'VibeVí',
         description:
-          'Siêu ứng dụng quản lý thu chi cá nhân Local-First chuẩn iOS dành riêng cho sinh viên Việt Nam.',
+          'Sổ cái phản chiếu (Shadow Ledger) Local-First chuẩn Sổ cái Kép cho iPhone 13.',
         theme_color: '#000000',
         background_color: '#000000',
         display: 'standalone',
@@ -67,43 +68,22 @@ export default defineConfig({
           {
             name: 'Ghi nhanh chi tiêu',
             short_name: 'Ghi nhanh',
-            description: 'Mở thẳng bàn phím ghi thu chi dưới 3 giây',
+            description: 'Mở thẳng bàn phím ghi thu chi dưới 2 giây',
             url: '/?action=quick-add',
-            icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+            icons: [
+              {
+                src: '/icons/icon-192.png',
+                sizes: '192x192',
+                type: 'image/png',
+              },
+            ],
           },
         ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
         runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-stylesheets',
-              expiration: {
-                maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 365,
-              },
-            },
-          },
-          {
-            urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'google-fonts-webfonts',
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-              expiration: {
-                maxEntries: 20,
-                maxAgeSeconds: 60 * 60 * 24 * 365,
-              },
-            },
-          },
           {
             urlPattern: /^https:\/\/img\.vietqr\.io\/.*/i,
             handler: 'StaleWhileRevalidate',

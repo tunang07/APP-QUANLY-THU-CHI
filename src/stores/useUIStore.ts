@@ -1,42 +1,45 @@
 import { create } from 'zustand';
-import type { Transaction, TransactionType } from '@/db/schema';
+import type { EntryKind, LedgerEntry } from '@/domain/ledger/types';
 import { getCurrentMonthKey } from '@/lib/finance/dateUtils';
 
 export type AppTabId = 'overview' | 'ledger' | 'analytics' | 'hub';
 
 export interface QuickAddPrefill {
-  type?: TransactionType;
+  kind?: EntryKind;
   text?: string;
   amount?: number;
-  categoryId?: string;
-  walletId?: string;
-  toWalletId?: string;
+  categoryAccountId?: string;
+  walletAccountId?: string;
+  toWalletAccountId?: string;
   note?: string;
 }
 
 interface UIState {
   activeTab: AppTabId;
-  selectedMonth: string;
+  selectedCycle: string;
 
   quickAddOpen: boolean;
   quickAddPrefill: QuickAddPrefill | null;
-  editingTransaction: Transaction | null;
+  editingEntry: LedgerEntry | null;
 
   walletManagerOpen: boolean;
   wrappedModalOpen: boolean;
   aiSheetOpen: boolean;
   securitySheetOpen: boolean;
   shortcutGuideOpen: boolean;
+  backupImportOpen: boolean;
 
   desktopFrameEnabled: boolean;
   isStoragePersisted: boolean | null;
+  storageUsageBytes: number | null;
+  storageQuotaBytes: number | null;
   appUnlocked: boolean;
 
   setActiveTab: (tab: AppTabId) => void;
-  setSelectedMonth: (monthKey: string) => void;
+  setSelectedCycle: (cycleKey: string) => void;
 
   openQuickAdd: (prefill?: QuickAddPrefill) => void;
-  openEditTransaction: (tx: Transaction) => void;
+  openEditEntry: (entry: LedgerEntry) => void;
   closeQuickAdd: () => void;
 
   setWalletManagerOpen: (open: boolean) => void;
@@ -44,50 +47,58 @@ interface UIState {
   setAiSheetOpen: (open: boolean) => void;
   setSecuritySheetOpen: (open: boolean) => void;
   setShortcutGuideOpen: (open: boolean) => void;
+  setBackupImportOpen: (open: boolean) => void;
 
   toggleDesktopFrame: () => void;
-  setStoragePersisted: (persisted: boolean) => void;
+  setStorageInfo: (info: {
+    persisted: boolean;
+    usageBytes?: number;
+    quotaBytes?: number;
+  }) => void;
   setAppUnlocked: (unlocked: boolean) => void;
 }
 
 export const useUIStore = create<UIState>((set) => ({
   activeTab: 'overview',
-  selectedMonth: getCurrentMonthKey(),
+  selectedCycle: getCurrentMonthKey(),
 
   quickAddOpen: false,
   quickAddPrefill: null,
-  editingTransaction: null,
+  editingEntry: null,
 
   walletManagerOpen: false,
   wrappedModalOpen: false,
   aiSheetOpen: false,
   securitySheetOpen: false,
   shortcutGuideOpen: false,
+  backupImportOpen: false,
 
   desktopFrameEnabled: true,
   isStoragePersisted: null,
+  storageUsageBytes: null,
+  storageQuotaBytes: null,
   appUnlocked: false,
 
   setActiveTab: (activeTab) => set({ activeTab }),
-  setSelectedMonth: (selectedMonth) => set({ selectedMonth }),
+  setSelectedCycle: (selectedCycle) => set({ selectedCycle }),
 
   openQuickAdd: (prefill) =>
     set({
       quickAddOpen: true,
       quickAddPrefill: prefill ?? null,
-      editingTransaction: null,
+      editingEntry: null,
     }),
-  openEditTransaction: (tx) =>
+  openEditEntry: (entry) =>
     set({
       quickAddOpen: true,
-      editingTransaction: tx,
+      editingEntry: entry,
       quickAddPrefill: null,
     }),
   closeQuickAdd: () =>
     set({
       quickAddOpen: false,
       quickAddPrefill: null,
-      editingTransaction: null,
+      editingEntry: null,
     }),
 
   setWalletManagerOpen: (walletManagerOpen) => set({ walletManagerOpen }),
@@ -95,9 +106,15 @@ export const useUIStore = create<UIState>((set) => ({
   setAiSheetOpen: (aiSheetOpen) => set({ aiSheetOpen }),
   setSecuritySheetOpen: (securitySheetOpen) => set({ securitySheetOpen }),
   setShortcutGuideOpen: (shortcutGuideOpen) => set({ shortcutGuideOpen }),
+  setBackupImportOpen: (backupImportOpen) => set({ backupImportOpen }),
 
   toggleDesktopFrame: () =>
     set((s) => ({ desktopFrameEnabled: !s.desktopFrameEnabled })),
-  setStoragePersisted: (isStoragePersisted) => set({ isStoragePersisted }),
+  setStorageInfo: ({ persisted, usageBytes, quotaBytes }) =>
+    set({
+      isStoragePersisted: persisted,
+      storageUsageBytes: usageBytes ?? null,
+      storageQuotaBytes: quotaBytes ?? null,
+    }),
   setAppUnlocked: (appUnlocked) => set({ appUnlocked }),
 }));

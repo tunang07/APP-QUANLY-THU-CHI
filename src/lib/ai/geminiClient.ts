@@ -1,16 +1,14 @@
-import type { Category } from '@/db/schema';
+import type { LedgerAccount } from '@/domain/ledger/types';
+import type { LocalQueryFactSheet } from './localQueryExecutor';
 
 export interface ScannedReceiptResult {
   amount: number;
-  categoryId: string;
+  categoryAccountId: string;
   note: string;
 }
 
 const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
 
-/**
- * Thu nhỏ ảnh hóa đơn ngay trên trình duyệt (< 1024px) để tiết kiệm 4G & phản hồi nhanh
- */
 async function compressImageToBase64(
   file: File
 ): Promise<{ mimeType: string; base64: string }> {
@@ -28,7 +26,6 @@ async function compressImageToBase64(
           width = Math.round(width * ratio);
           height = Math.round(height * ratio);
         }
-
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
@@ -39,8 +36,7 @@ async function compressImageToBase64(
         }
         ctx.drawImage(img, 0, 0, width, height);
         const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-        const base64 = dataUrl.split(',')[1] ?? '';
-        resolve({ mimeType: 'image/jpeg', base64 });
+        resolve({ mimeType: 'image/jpeg', base64: dataUrl.split(',')[1] ?? '' });
       };
       img.src = String(reader.result);
     };
@@ -54,9 +50,10 @@ async function callGeminiGenerate(
   jsonMode = false
 ): Promise<string> {
   let lastError = 'Không thể kết nối Gemini API';
-
   for (const model of GEMINI_MODELS) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      apiKey.trim()
+    )}`;
     const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -64,15 +61,13 @@ async function callGeminiGenerate(
         contents,
         generationConfig: jsonMode
           ? { responseMimeType: 'application/json', temperature: 0.2 }
-          : { temperature: 0.85 },
+          : { temperature: 0.7 },
       }),
     });
 
     if (res.ok) {
       const json = (await res.json()) as {
-        candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
       };
       const text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
       if (text) return text;
@@ -81,96 +76,61 @@ async function callGeminiGenerate(
       lastError = `Lỗi Gemini (${res.status}): ${errBody.slice(0, 120)}`;
     }
   }
-
   throw new Error(lastError);
 }
 
-/**
- * (a) Quét ảnh hóa đơn siêu thị / quán cà phê / quán ăn bằng Gemini Flash miễn phí
- */
 export async function scanReceiptImageWithGemini(params: {
   apiKey: string;
   file: File;
-  categories: Category[];
+  categories: LedgerAccount[];
 }): Promise<ScannedReceiptResult> {
   const { apiKey, file, categories } = params;
   const { mimeType, base64 } = await compressImageToBase64(file);
 
   const expenseCats = categories
-    .filter((c) => c.type === 'expense')
+    .filter((c) => c.type === 'expense' && c.archivedAt === null)
     .map((c) => `${c.id}: ${c.name}`)
     .join('\n');
 
-  const prompt = `Bạn là trợ lý kế toán cho sinh viên Việt Nam. Hãy đọc ảnh hóa đơn/chuyển khoản này và trả về đúng JSON theo cấu trúc:
+  const prompt = `Bạn là trợ lý kế toán cá nhân tại Việt Nam. Đọc ảnh hóa đơn này và trả về đúng JSON:
 {
-  "amount": <số nguyên dương VND tổng thanh toán, VD: 45000>,
-  "categoryId": "<chọn 1 mã khớp nhất từ danh sách dưới đây>",
-  "note": "<tên quán + tóm tắt ngắn gọn dưới 40 ký tự tiếng Việt>"
+  "amount": <số nguyên dương VND tổng thanh toán>,
+  "categoryAccountId": "<chọn 1 mã khớp nhất từ danh sách>",
+  "note": "<tên quán + tóm tắt ngắn dưới 40 ký tự tiếng Việt>"
 }
-Danh sách mã danh mục:
+Danh sách danh mục:
 ${expenseCats}`;
 
   const rawText = await callGeminiGenerate(
     apiKey,
-    [
-      {
-        parts: [
-          { text: prompt },
-          { inlineData: { mimeType, data: base64 } },
-        ],
-      },
-    ],
+    [{ parts: [{ text: prompt }, { inlineData: { mimeType, data: base64 } }] }],
     true
   );
 
   const parsed = JSON.parse(rawText) as Partial<ScannedReceiptResult>;
   return {
     amount: Math.max(0, Math.round(Number(parsed.amount) || 0)),
-    categoryId: parsed.categoryId || 'cat_food',
+    categoryAccountId: parsed.categoryAccountId || 'cat_food',
     note: parsed.note || 'Hóa đơn quét AI',
   };
 }
 
 /**
- * (b) Nhận xét & "Roast" tài chính cuối tháng hài hước chuẩn sinh viên Việt Nam
- * Chỉ gửi số liệu tổng hợp ẩn danh 100%, không gửi tên hay số tài khoản!
+ * Tầng 6 — Ranh giới an toàn AI (Text-to-Query Plan Interpreter):
+ * Chỉ gửi bản tổng hợp số liệu đã tính CHÍNH XÁC 100% bởi TypeScript cục bộ — KHÔNG BAO GIỜ gửi lịch sử giao dịch thô hay để AI tự cộng trừ!
  */
-export async function generateStudentFinanceRoast(params: {
+export async function explainLocalFinanceQueryWithGemini(params: {
   apiKey: string;
-  monthLabel: string;
-  monthlyIncome: number;
-  monthlyExpense: number;
-  monthlyBudget: number;
-  zeroSpendDays: number;
-  topCategories: Array<{ name: string; amount: number }>;
+  question: string;
+  factSheet: LocalQueryFactSheet;
 }): Promise<string> {
-  const {
-    apiKey,
-    monthLabel,
-    monthlyIncome,
-    monthlyExpense,
-    monthlyBudget,
-    zeroSpendDays,
-    topCategories,
-  } = params;
+  const prompt = `Bạn là cố vấn tài chính cá nhân thông minh, ngắn gọn, thân thiện tại Việt Nam.
+Người dùng hỏi: "${params.question}"
 
-  const anonymizedSummary = {
-    month: monthLabel,
-    incomeVND: monthlyIncome,
-    expenseVND: monthlyExpense,
-    budgetVND: monthlyBudget,
-    zeroSpendDays,
-    topExpenses: topCategories,
-  };
+Dưới đây là SỐ LIỆU ĐÃ ĐƯỢC HỆ THỐNG KẾ TOÁN KÉP TÍNH TOÁN CHÍNH XÁC CỤC BỘ (tuyệt đối không bịa thêm số liệu ngoài bảng này):
+${JSON.stringify(params.factSheet, null, 2)}
 
-  const prompt = `Đóng vai một người anh khóa trên thông thái, hài hước kiểu Gen Z sinh viên đại học Việt Nam.
-Dựa trên bảng tóm tắt thu chi ẩn danh sau đây:
-${JSON.stringify(anonymizedSummary, null, 2)}
+Hãy trả lời trực tiếp câu hỏi bằng tiếng Việt rõ ràng trong 3–5 câu, kèm 1–2 gợi ý hành động thực tế. Định dạng tiền có dấu chấm phân cách (VD: 450.000đ).`;
 
-Hãy viết:
-1. Một đoạn "Roast" (cà khịa vui vẻ nhưng cực thấm, 3-4 câu) về tình hình ví tiền tháng này.
-2. Đúng 3 lời khuyên thực tế, dễ áp dụng ngay trong tuần tới cho sinh viên để giữ tiền tốt hơn.
-Viết ngắn gọn, súc tích bằng tiếng Việt, không dùng tiêu đề rườm rà.`;
-
-  return callGeminiGenerate(apiKey, [{ parts: [{ text: prompt }] }], false);
+  return callGeminiGenerate(params.apiKey, [{ parts: [{ text: prompt }] }], false);
 }

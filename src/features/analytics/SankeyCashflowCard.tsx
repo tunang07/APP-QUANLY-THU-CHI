@@ -1,12 +1,11 @@
 import { useMemo } from 'react';
 import { sankey, sankeyLinkHorizontal } from 'd3-sankey';
 import { Card } from '@/components/ui/card';
-import type { SankeyGraphData } from '@/lib/finance/analyticsEngine';
-import { formatVND } from '@/lib/finance/formatVND';
+import type { SankeyGraphData } from '@/domain/finance/cycleAnalytics';
+import { useMoney } from '@/hooks/useMoney';
 
 interface SankeyCashflowCardProps {
   graph: SankeyGraphData | null;
-  privacyMode: boolean;
 }
 
 interface SNode {
@@ -23,28 +22,23 @@ interface SLink {
   color: string;
 }
 
-/**
- * Biểu đồ Dòng Chảy Tiền Tệ (Sankey Cashflow Diagram) dùng d3-sankey:
- * Nguồn thu (Gia đình, Gia sư, Học bổng) -> Tổng quỹ -> Các nhánh chi tiêu & Tiết kiệm.
- */
-export function SankeyCashflowCard({
-  graph,
-  privacyMode,
-}: SankeyCashflowCardProps) {
+export function SankeyCashflowCard({ graph }: SankeyCashflowCardProps) {
+  const { formatMoney } = useMoney();
+
   const layout = useMemo(() => {
     if (!graph || graph.nodes.length < 2 || graph.links.length === 0) {
       return null;
     }
 
     const width = 342;
-    const height = 235;
+    const height = 240;
 
     const generator = sankey<SNode, SLink>()
       .nodeWidth(10)
       .nodePadding(14)
       .extent([
-        [4, 10],
-        [width - 4, height - 10],
+        [4, 12],
+        [width - 4, height - 12],
       ]);
 
     const clonedNodes = graph.nodes.map((n) => ({ ...n }));
@@ -68,7 +62,7 @@ export function SankeyCashflowCard({
           Dòng chảy tiền tệ (Sankey Cashflow)
         </h2>
         <p className="text-[11px] text-text-dim">
-          Hành trình tiền đi từ nguồn thu tới từng nhóm chi &amp; tích lũy
+          Cân bằng tuyệt đối từ Nguồn thu → Tổng quỹ → Các nhánh chi &amp; tích lũy
         </p>
       </div>
 
@@ -77,7 +71,6 @@ export function SankeyCashflowCard({
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           className="w-full h-auto overflow-visible"
         >
-          {/* Các dải lụa nối dòng tiền */}
           <g fill="none">
             {layout.links.map((link, idx) => {
               const d = linkPath(link as never);
@@ -87,15 +80,13 @@ export function SankeyCashflowCard({
                   key={idx}
                   d={d}
                   stroke={link.color}
-                  strokeOpacity={0.35}
-                  strokeWidth={Math.max(2, (link.width ?? 2))}
-                  className="transition-opacity hover:stroke-opacity-65"
+                  strokeOpacity={0.38}
+                  strokeWidth={Math.max(2, link.width ?? 2)}
                 />
               );
             })}
           </g>
 
-          {/* Các cột Node + Nhãn thông minh */}
           <g>
             {layout.nodes.map((node) => {
               const x0 = node.x0 ?? 0;
@@ -124,7 +115,7 @@ export function SankeyCashflowCard({
                     x={labelX}
                     y={isLeft || isRight ? labelY - 4 : y0 - 6}
                     textAnchor={anchor}
-                    className="fill-current text-text-main text-[9.5px] font-bold"
+                    className="fill-current text-text-main text-[10px] font-bold"
                   >
                     {node.name}
                   </text>
@@ -133,11 +124,9 @@ export function SankeyCashflowCard({
                       x={labelX}
                       y={labelY + 8}
                       textAnchor={anchor}
-                      className="fill-current text-text-dim text-[8.5px] font-semibold tabular-money"
+                      className="fill-current text-text-sub text-[9.5px] font-semibold tabular-money"
                     >
-                      {privacyMode
-                        ? '•••'
-                        : formatVND(node.amount, { compact: true })}
+                      {formatMoney(node.amount, { compact: true })}
                     </text>
                   )}
                 </g>

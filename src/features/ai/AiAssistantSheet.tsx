@@ -1,57 +1,60 @@
 import { useRef, useState } from 'react';
-import { Camera, Fire, Key, Sparkle, X } from '@phosphor-icons/react';
+import {
+  Camera,
+  ChatCircleDots,
+  Fire,
+  Key,
+  Sparkle,
+  X,
+} from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { Drawer } from 'vaul';
+import { usePortalContainer } from '@/components/layout/PortalContext';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { db } from '@/db';
-import type { useFinanceSummary } from '@/hooks/useFinanceSummary';
+import type { CycleViewModel } from '@/hooks/useCycleViewModel';
+import { useMoney } from '@/hooks/useMoney';
 import {
-  generateStudentFinanceRoast,
+  explainLocalFinanceQueryWithGemini,
   scanReceiptImageWithGemini,
 } from '@/lib/ai/geminiClient';
-import { buildCategoryBreakdown } from '@/lib/finance/analyticsEngine';
-import { formatMonthTitle } from '@/lib/finance/dateUtils';
+import { executeLocalFinanceQuery } from '@/lib/ai/localQueryExecutor';
+import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 
-type SummaryData = NonNullable<ReturnType<typeof useFinanceSummary>>;
-
 interface AiAssistantSheetProps {
-  data: SummaryData;
+  vm: CycleViewModel;
 }
 
-/**
- * Trợ lý AI Tài chính Tùy chọn (BYOK $0 - Dùng Google AI Studio Gemini Flash Key miễn phí):
- * 1. Quét ảnh hóa đơn bằng Camera iPhone -> tự điền số tiền, danh mục & tên quán.
- * 2. "Roast" & Tư vấn cắt giảm chi tiêu cuối tháng hài hước chuẩn sinh viên.
- */
-export function AiAssistantSheet({ data }: AiAssistantSheetProps) {
-  const {
-    aiSheetOpen,
-    setAiSheetOpen,
-    selectedMonth,
-    openQuickAdd,
-  } = useUIStore();
+const SAMPLE_QUESTIONS = [
+  'Kỳ này mình tiêu cafe/trà sữa bao nhiêu so với kỳ trước?',
+  'Nhóm chi linh hoạt nào đang ngốn tiền nhiều nhất?',
+  'Roast nhẹ tình hình ví tiền kỳ này và cho 3 mẹo giữ tiền!',
+];
 
-  const { settings, categories, monthTransactions, prevMonthTransactions, categoryMap } =
-    data;
+export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
+  const portalContainer = usePortalContainer();
+  const { aiSheetOpen, setAiSheetOpen, openQuickAdd } = useUIStore();
+  const updateSettings = useLedgerStore((s) => s.updateSettings);
+  const { privacyMode } = useMoney();
+
+  const { settings, accounts, allActiveEntries, derived, cycleWindow } = vm;
 
   const [apiKeyDraft, setApiKeyDraft] = useState(settings.geminiApiKey ?? '');
+  const [question, setQuestion] = useState(SAMPLE_QUESTIONS[0]);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
-  const [loadingRoast, setLoadingRoast] = useState(false);
-  const [roastResult, setRoastResult] = useState('');
+  const [loadingAnswer, setLoadingAnswer] = useState(false);
+  const [answerText, setAnswerText] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeKey = apiKeyDraft.trim() || settings.geminiApiKey || '';
 
   const handleSaveKey = async () => {
-    await db.settings.update('default', {
-      geminiApiKey: apiKeyDraft.trim() || undefined,
-    });
+    await updateSettings({ geminiApiKey: apiKeyDraft.trim() || undefined });
     toast.success(
       apiKeyDraft.trim()
         ? 'Đã lưu Gemini API Key cục bộ trên máy!'
-        : 'Đã xóa API Key khỏi thiết bị'
+        : 'Đã gỡ bỏ API Key'
     );
   };
 
@@ -61,9 +64,8 @@ export function AiAssistantSheet({ data }: AiAssistantSheetProps) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-
     if (!activeKey) {
-      toast.error('Dán Google AI Studio Free Key ở ô bên dưới trước khi quét');
+      toast.error('Dán Google AI Studio Free Key ở dưới trước khi quét');
       return;
     }
 
@@ -72,74 +74,82 @@ export function AiAssistantSheet({ data }: AiAssistantSheetProps) {
       const scanned = await scanReceiptImageWithGemini({
         apiKey: activeKey,
         file,
-        categories,
+        categories: accounts,
       });
 
       setAiSheetOpen(false);
       openQuickAdd({
-        type: 'expense',
+        kind: 'expense',
         amount: scanned.amount,
-        categoryId: scanned.categoryId,
+        categoryAccountId: scanned.categoryAccountId,
         note: scanned.note,
       });
-      toast.success('AI đã đọc xong hóa đơn & điền sẵn vào phiếu thu chi!');
+      toast.success('AI đã bóc tách hóa đơn & điền sẵn vào phiếu!');
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : 'Không đọc được hóa đơn'
-      );
+      toast.error(err instanceof Error ? err.message : 'Lỗi quét hóa đơn');
     } finally {
       setLoadingReceipt(false);
     }
   };
 
-  const handleRoast = async () => {
-    if (!activeKey) {
-      toast.error('Vui lòng dán Gemini Free API Key trước');
+  const handleAskLocalQueryAi = async (customQ?: string) => {
+    const q = (customQ ?? question).trim();
+    if (!q) return;
+    if (privacyMode) {
+      toast.error('Đang bật Privacy Mode — hãy tắt ẩn số tiền để xem câu trả lời chi tiết');
       return;
     }
 
-    setLoadingRoast(true);
+    // BƯỚC 1: Chạy truy vấn kế toán kép 100% cục bộ bằng TypeScript (0% AI tự cộng trừ!)
+    const factSheet = executeLocalFinanceQuery({
+      question: q,
+      cycleKey: cycleWindow.cycleKey,
+      accounts,
+      entries: allActiveEntries,
+      derived,
+    });
+
+    // Nếu chưa có API key -> vẫn trả về bảng số liệu cục bộ ngay tức thì!
+    if (!activeKey) {
+      setAnswerText(
+        `[Kết quả tính toán cục bộ — chưa gắn Gemini Key]\nIntent: ${factSheet.intent} (${factSheet.cycleKey})\n${JSON.stringify(
+          factSheet.facts,
+          null,
+          2
+        )}`
+      );
+      return;
+    }
+
+    setLoadingAnswer(true);
     try {
-      const topCats = buildCategoryBreakdown({
-        monthTransactions,
-        prevMonthTransactions,
-        categoryMap,
-      })
-        .slice(0, 4)
-        .map((c) => ({ name: c.name, amount: c.amount }));
-
-      const text = await generateStudentFinanceRoast({
+      const reply = await explainLocalFinanceQueryWithGemini({
         apiKey: activeKey,
-        monthLabel: formatMonthTitle(selectedMonth),
-        monthlyIncome: data.monthlyIncome,
-        monthlyExpense: data.monthlyExpense,
-        monthlyBudget: settings.monthlyBudget,
-        zeroSpendDays: data.zeroSpendDays,
-        topCategories: topCats,
+        question: q,
+        factSheet,
       });
-
-      setRoastResult(text);
+      setAnswerText(reply);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Lỗi gọi Gemini AI');
     } finally {
-      setLoadingRoast(false);
+      setLoadingAnswer(false);
     }
   };
 
   return (
     <Drawer.Root open={aiSheetOpen} onOpenChange={setAiSheetOpen}>
-      <Drawer.Portal>
+      <Drawer.Portal container={portalContainer}>
         <Drawer.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
-        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[90dvh] w-full max-w-[390px] flex-col rounded-t-[28px] bg-card-bg border-t border-x border-subtle-border outline-none shadow-2xl">
+        <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[90%] w-full max-w-[390px] flex-col rounded-t-[28px] bg-card-bg border-t border-x border-subtle-border outline-none shadow-2xl">
           <div className="mx-auto mt-2.5 mb-2 h-1.5 w-11 rounded-full bg-zinc-400/40" />
 
           <div className="px-4 pb-3 flex items-center justify-between border-b border-subtle-border">
             <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-2">
-              <Sparkle size={19} weight="fill" className="text-indigo-400" />
-              Trợ lý AI Tài chính (BYOK $0)
+              <Sparkle size={19} weight="fill" className="text-tone-indigo" />
+              Trợ lý AI Text-to-Query (BYOK)
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Quét hóa đơn bằng camera và nhận tư vấn tài chính với khóa Gemini miễn phí của riêng bạn
+              Quét hóa đơn và hỏi đáp tài chính an toàn theo kiến trúc Text-to-Query Plan cục bộ
             </Drawer.Description>
             <button
               type="button"
@@ -150,15 +160,14 @@ export function AiAssistantSheet({ data }: AiAssistantSheetProps) {
             </button>
           </div>
 
-          <div className="p-4 overflow-y-auto no-scrollbar space-y-3.5 pb-[calc(env(safe-area-inset-bottom,16px)+16px)]">
-            {/* 2 Siêu năng lực AI */}
-            <div className="grid grid-cols-2 gap-2.5">
+          <div className="p-4 overflow-y-auto no-scrollbar space-y-3.5 pb-[calc(var(--safe-bottom)+16px)]">
+            <div className="grid grid-cols-2 gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
                 accept="image/*"
                 capture="environment"
-                onChange={handleReceiptSelected}
+                onChange={(e) => void handleReceiptSelected(e)}
                 className="hidden"
               />
               <Button
@@ -169,46 +178,86 @@ export function AiAssistantSheet({ data }: AiAssistantSheetProps) {
               >
                 <Camera size={22} weight="duotone" />
                 <span className="text-xs font-extrabold">
-                  {loadingReceipt ? 'Đang bóc tách...' : 'Quét Hóa Đơn'}
+                  {loadingReceipt ? 'Đang đọc bill...' : 'Quét Hóa Đơn'}
                 </span>
               </Button>
 
               <Button
                 variant="indigo"
-                onClick={handleRoast}
-                disabled={loadingRoast}
+                onClick={() => void handleAskLocalQueryAi(SAMPLE_QUESTIONS[2])}
+                disabled={loadingAnswer}
                 className="h-auto py-3 flex-col gap-1"
               >
                 <Fire size={22} weight="duotone" />
                 <span className="text-xs font-extrabold">
-                  {loadingRoast ? 'Đang suy nghĩ...' : 'Roast Tháng Này'}
+                  {loadingAnswer ? 'Đang phân tích...' : 'Roast Kỳ Này'}
                 </span>
               </Button>
             </div>
 
-            {roastResult && (
+            {/* Hỏi đáp tài chính Text-to-Query an toàn */}
+            <Card className="p-3.5 bg-elevated-bg space-y-2.5">
+              <p className="text-xs font-bold text-text-main flex items-center gap-1.5">
+                <ChatCircleDots size={16} weight="duotone" className="text-tone-emerald" />
+                Hỏi số liệu (TypeScript tự tính cục bộ, AI chỉ diễn giải)
+              </p>
+
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="VD: Kỳ này tiêu cafe bao nhiêu?"
+                  className="flex-1 min-h-[42px] rounded-xl bg-card-bg border border-subtle-border px-3 text-text-main"
+                />
+                <Button
+                  size="sm"
+                  onClick={() => void handleAskLocalQueryAi()}
+                  disabled={loadingAnswer}
+                >
+                  Hỏi
+                </Button>
+              </div>
+
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                {SAMPLE_QUESTIONS.slice(0, 2).map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => {
+                      setQuestion(q);
+                      void handleAskLocalQueryAi(q);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-card-bg border border-subtle-border text-[11px] text-text-sub shrink-0 cursor-pointer"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </Card>
+
+            {answerText && (
               <Card className="p-3.5 bg-indigo-500/10 border-indigo-500/30 text-xs leading-relaxed text-text-main whitespace-pre-line">
-                {roastResult}
+                {answerText}
               </Card>
             )}
 
-            {/* Cài đặt Google AI Studio Key cục bộ */}
             <Card className="p-3.5 bg-elevated-bg space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-text-main">
-                <Key size={15} weight="duotone" className="text-emerald-500" />
-                Google AI Studio Free Key (Gemini Flash)
+                <Key size={15} weight="duotone" className="text-tone-emerald" />
+                Google AI Studio Free Key (Tùy chọn)
               </div>
               <p className="text-[11px] text-text-sub leading-relaxed">
-                100% tính năng chính của VibeVí chạy offline không cần AI. Nếu muốn bật Quét hóa đơn &amp; Roast, lấy mã miễn phí tại{' '}
+                Lấy key miễn phí tại{' '}
                 <a
                   href="https://aistudio.google.com/apikey"
                   target="_blank"
                   rel="noreferrer"
-                  className="text-emerald-500 underline font-semibold"
+                  className="text-tone-emerald underline font-semibold"
                 >
                   aistudio.google.com
-                </a>{' '}
-                và dán vào đây (chỉ lưu trong máy bạn):
+                </a>
+                . Ứng dụng không bao giờ gửi danh sách giao dịch thô hay số tài khoản lên AI.
               </p>
 
               <div className="flex gap-2">
@@ -217,9 +266,13 @@ export function AiAssistantSheet({ data }: AiAssistantSheetProps) {
                   value={apiKeyDraft}
                   onChange={(e) => setApiKeyDraft(e.target.value)}
                   placeholder="AIzaSy..."
-                  className="flex-1 min-h-[40px] rounded-xl bg-card-bg border border-subtle-border px-3 text-xs text-text-main"
+                  className="flex-1 min-h-[42px] rounded-xl bg-card-bg border border-subtle-border px-3 text-text-main"
                 />
-                <Button size="sm" variant="secondary" onClick={handleSaveKey}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleSaveKey()}
+                >
                   Lưu Key
                 </Button>
               </div>

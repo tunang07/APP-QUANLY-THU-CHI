@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react';
-import { PlayCircle, Plus } from '@phosphor-icons/react';
+import { Funnel, PlayCircle, Plus } from '@phosphor-icons/react';
 import { EmptyState } from '@/components/shared/EmptyState';
+import { WidgetErrorBoundary } from '@/components/shared/ErrorBoundaries';
 import { Button } from '@/components/ui/button';
-import type { useFinanceSummary } from '@/hooks/useFinanceSummary';
 import {
-  buildBehavioralPattern,
-  buildCalendarHeatmap,
-  buildCategoryBreakdown,
-  buildCumulativeBurnData,
-  buildSankeyCashflow,
-  buildSixMonthCashflow,
-} from '@/lib/finance/analyticsEngine';
+  buildBehaviorAndTimeOfDay,
+  buildCycleBurnRate,
+  buildCycleCategoryBreakdown,
+  buildCycleSankey,
+  buildCycleZeroSpendAndHeatmap,
+  buildSixCycleCashflow,
+} from '@/domain/finance/cycleAnalytics';
+import type { CycleViewModel } from '@/hooks/useCycleViewModel';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
 import { BehavioralPatternCard } from './BehavioralPatternCard';
@@ -20,94 +21,111 @@ import { SankeyCashflowCard } from './SankeyCashflowCard';
 import { SixMonthCashflowChart } from './SixMonthCashflowChart';
 import { SpendingHeatmapCard } from './SpendingHeatmapCard';
 
-type SummaryData = NonNullable<ReturnType<typeof useFinanceSummary>>;
-
 interface AnalyticsTabProps {
-  data: SummaryData;
+  vm: CycleViewModel;
 }
 
 type AnalyticsSection = 'all' | 'burn' | 'flow' | 'habit';
 
-export function AnalyticsTab({ data }: AnalyticsTabProps) {
+export function AnalyticsTab({ vm }: AnalyticsTabProps) {
   const [section, setSection] = useState<AnalyticsSection>('all');
-  const { selectedMonth, openQuickAdd, setWrappedModalOpen } = useUIStore();
+  // Mặc định TÁCH CHI CỐ ĐỊNH (tiền trọ, 4G) ra khỏi các biểu đồ hành vi để không bị méo (trị P1-1!)
+  const [excludeFixed, setExcludeFixed] = useState(true);
+  const { openQuickAdd, setWrappedModalOpen } = useUIStore();
 
   const {
     settings,
-    monthTransactions,
-    prevMonthTransactions,
-    sixMonthTransactions,
-    categoryMap,
-    monthlyExpense,
-  } = data;
-
-  const privacy = settings.privacyMode;
+    allActiveEntries,
+    cycleEntries,
+    accountMap,
+    cycleWindow,
+    prevCycleWindow,
+    prevCycleKey,
+    totals,
+  } = vm;
 
   const burnData = useMemo(
     () =>
-      buildCumulativeBurnData({
-        monthKey: selectedMonth,
-        monthTransactions,
-        prevMonthTransactions,
+      buildCycleBurnRate({
+        entries: allActiveEntries,
+        accountMap,
+        cycleWindow,
+        prevCycleWindow,
         monthlyBudget: settings.monthlyBudget,
+        excludeFixed,
       }),
     [
-      selectedMonth,
-      monthTransactions,
-      prevMonthTransactions,
+      allActiveEntries,
+      accountMap,
+      cycleWindow,
+      prevCycleWindow,
       settings.monthlyBudget,
+      excludeFixed,
     ]
   );
 
   const categorySlices = useMemo(
     () =>
-      buildCategoryBreakdown({
-        monthTransactions,
-        prevMonthTransactions,
-        categoryMap,
+      buildCycleCategoryBreakdown({
+        entries: allActiveEntries,
+        accountMap,
+        cycleKey: cycleWindow.cycleKey,
+        prevCycleKey,
+        excludeFixed,
       }),
-    [monthTransactions, prevMonthTransactions, categoryMap]
+    [allActiveEntries, accountMap, cycleWindow.cycleKey, prevCycleKey, excludeFixed]
   );
 
   const heatmap = useMemo(
     () =>
-      buildCalendarHeatmap({
-        monthKey: selectedMonth,
-        monthTransactions,
+      buildCycleZeroSpendAndHeatmap({
+        entries: allActiveEntries,
+        accountMap,
+        cycleWindow,
+        excludeFixed,
+        ledgerEpoch: settings.ledgerEpoch,
       }),
-    [selectedMonth, monthTransactions]
+    [allActiveEntries, accountMap, cycleWindow, excludeFixed, settings.ledgerEpoch]
   );
 
-  const sixMonthData = useMemo(
+  const sixCycleData = useMemo(
     () =>
-      buildSixMonthCashflow({
-        monthKey: selectedMonth,
-        sixMonthTransactions,
+      buildSixCycleCashflow({
+        cycleKey: cycleWindow.cycleKey,
+        entries: allActiveEntries,
+        accountMap,
       }),
-    [selectedMonth, sixMonthTransactions]
+    [cycleWindow.cycleKey, allActiveEntries, accountMap]
   );
 
   const sankeyData = useMemo(
     () =>
-      buildSankeyCashflow({
-        monthTransactions,
-        categoryMap,
+      buildCycleSankey({
+        entries: allActiveEntries,
+        accountMap,
+        cycleKey: cycleWindow.cycleKey,
       }),
-    [monthTransactions, categoryMap]
+    [allActiveEntries, accountMap, cycleWindow.cycleKey]
   );
 
   const behavior = useMemo(
-    () => buildBehavioralPattern(monthTransactions),
-    [monthTransactions]
+    () =>
+      buildBehaviorAndTimeOfDay({
+        entries: allActiveEntries,
+        accountMap,
+        cycleWindow,
+        excludeFixed,
+      }),
+    [allActiveEntries, accountMap, cycleWindow, excludeFixed]
   );
 
-  if (monthTransactions.length === 0 && sixMonthTransactions.length === 0) {
+  if (allActiveEntries.length === 0) {
     return (
       <div className="px-4 pb-safe-dock">
         <EmptyState
           emoji="📈"
           title="Chưa có dữ liệu biểu đồ"
-          description="Nạp dữ liệu mẫu 2 tháng ở tab Tổng quan hoặc ghi vài giao dịch để kích hoạt 6 biểu đồ phân tích chuyên sâu."
+          description="Mở Sandbox Minh họa ở Tổng quan hoặc ghi vài bút toán để xem trọn bộ 6 biểu đồ phân tích."
           action={
             <Button size="sm" onClick={() => openQuickAdd()}>
               <Plus size={15} weight="bold" />
@@ -119,17 +137,48 @@ export function AnalyticsTab({ data }: AnalyticsTabProps) {
     );
   }
 
+  const displayedTotalExpense = excludeFixed
+    ? totals.discretionaryExpense + totals.irregularExpense
+    : totals.totalExpense;
+
   return (
     <div className="px-4 space-y-4 pb-safe-dock">
-      {/* Thanh chuyển góc nhìn biểu đồ + Nút mở Finance Wrapped */}
-      <div className="flex items-center justify-between gap-2">
+      {/* Bộ lọc Chi cố định (Tiền trọ/4G) + Chuyển góc nhìn */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setExcludeFixed((v) => !v)}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold border transition cursor-pointer',
+              excludeFixed
+                ? 'bg-emerald-500/15 border-emerald-500 text-tone-emerald'
+                : 'bg-card-bg border-subtle-border text-text-sub'
+            )}
+          >
+            <Funnel size={14} weight="fill" />
+            {excludeFixed
+              ? 'Đang ẩn Chi cố định (Tiền trọ/4G)'
+              : 'Đang gộp cả Chi cố định'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setWrappedModalOpen(true)}
+            className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 border border-indigo-500/35 px-3 py-1.5 text-xs font-bold text-tone-indigo shrink-0 cursor-pointer"
+          >
+            <PlayCircle size={14} weight="fill" />
+            Wrapped
+          </button>
+        </div>
+
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
           {(
             [
               { id: 'all', label: 'Tất cả (6)' },
-              { id: 'burn', label: 'Đốt tiền' },
-              { id: 'flow', label: 'Dòng chảy' },
-              { id: 'habit', label: 'Lịch & Hành vi' },
+              { id: 'burn', label: 'Đốt tiền & Ngân sách' },
+              { id: 'flow', label: 'Sankey & 6 Kỳ' },
+              { id: 'habit', label: 'Lịch & Khung giờ' },
             ] as const
           ).map((item) => (
             <button
@@ -147,67 +196,64 @@ export function AnalyticsTab({ data }: AnalyticsTabProps) {
             </button>
           ))}
         </div>
-
-        <button
-          type="button"
-          onClick={() => setWrappedModalOpen(true)}
-          className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-1.5 text-[11px] font-bold text-indigo-400 shrink-0 cursor-pointer"
-        >
-          <PlayCircle size={14} weight="fill" />
-          Wrapped
-        </button>
       </div>
 
-      {/* 1. Cumulative Burn Rate */}
       {(section === 'all' || section === 'burn') && (
-        <CumulativeBurnChart
-          data={burnData}
-          monthlyBudget={settings.monthlyBudget}
-          privacyMode={privacy}
-        />
+        <WidgetErrorBoundary name="Biểu đồ Đốt tiền Lũy kế">
+          <CumulativeBurnChart
+            data={burnData}
+            monthlyBudget={settings.monthlyBudget}
+            excludeFixed={excludeFixed}
+          />
+        </WidgetErrorBoundary>
       )}
 
-      {/* 2. Interactive Category Donut + Drill-down */}
-      {(section === 'all' || section === 'burn') &&
-        categorySlices.length > 0 && (
+      {(section === 'all' || section === 'burn') && categorySlices.length > 0 && (
+        <WidgetErrorBoundary name="Donut & Ngân sách Danh mục">
           <CategoryDonutCard
             slices={categorySlices}
-            totalExpense={monthlyExpense}
-            monthTransactions={monthTransactions}
-            privacyMode={privacy}
+            totalExpense={displayedTotalExpense}
+            cycleEntries={cycleEntries}
+            accountMap={accountMap}
+            timeProgressRatio={cycleWindow.timeProgressRatio}
           />
-        )}
+        </WidgetErrorBoundary>
+      )}
 
-      {/* 3. GitHub-Style Spending Calendar Heatmap */}
       {(section === 'all' || section === 'habit') && (
-        <SpendingHeatmapCard
-          leadingEmptyCells={heatmap.leadingEmptyCells}
-          cells={heatmap.cells}
-          monthTransactions={monthTransactions}
-          categoryMap={categoryMap}
-          privacyMode={privacy}
-        />
+        <WidgetErrorBoundary name="Lịch nhiệt Chi tiêu">
+          <SpendingHeatmapCard
+            leadingEmptyCells={heatmap.leadingEmptyCells}
+            cells={heatmap.cells}
+            cycleEntries={cycleEntries}
+            accountMap={accountMap}
+            excludeFixed={excludeFixed}
+          />
+        </WidgetErrorBoundary>
       )}
 
-      {/* 4. Sankey Cashflow Diagram */}
       {(section === 'all' || section === 'flow') && (
-        <SankeyCashflowCard graph={sankeyData} privacyMode={privacy} />
+        <WidgetErrorBoundary name="Sơ đồ Dòng chảy Sankey">
+          <SankeyCashflowCard graph={sankeyData} />
+        </WidgetErrorBoundary>
       )}
 
-      {/* 5. 6-Month Cashflow + Savings Rate */}
       {(section === 'all' || section === 'flow') && (
-        <SixMonthCashflowChart data={sixMonthData} privacyMode={privacy} />
+        <WidgetErrorBoundary name="Dòng tiền 6 Chu kỳ">
+          <SixMonthCashflowChart data={sixCycleData} />
+        </WidgetErrorBoundary>
       )}
 
-      {/* 6. Behavioral Day-of-Week & Latte Factor */}
       {(section === 'all' || section === 'habit') && (
-        <BehavioralPatternCard
-          weekdays={behavior.weekdays}
-          peakDay={behavior.peakDay}
-          smallTxCount={behavior.smallTxCount}
-          smallTxTotal={behavior.smallTxTotal}
-          privacyMode={privacy}
-        />
+        <WidgetErrorBoundary name="Phân tích Hành vi & Khung giờ">
+          <BehavioralPatternCard
+            weekdays={behavior.weekdays}
+            peakDay={behavior.peakDay}
+            timeOfDay={behavior.timeOfDay}
+            smallTxCount={behavior.smallTxCount}
+            smallTxTotal={behavior.smallTxTotal}
+          />
+        </WidgetErrorBoundary>
       )}
     </div>
   );

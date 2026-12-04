@@ -8,39 +8,32 @@ import {
   YAxis,
 } from 'recharts';
 import { Card } from '@/components/ui/card';
-import type { SixMonthPoint } from '@/lib/finance/analyticsEngine';
-import { formatVND } from '@/lib/finance/formatVND';
+import type { SixCycleCashflowPoint } from '@/domain/finance/cycleAnalytics';
+import { useMoney } from '@/hooks/useMoney';
 
 interface SixMonthCashflowChartProps {
-  data: SixMonthPoint[];
-  privacyMode: boolean;
+  data: SixCycleCashflowPoint[];
 }
 
-/**
- * Biểu đồ Cột Kép Thu/Chi 6 Tháng + Đường Tỉ Lệ Tiết Kiệm (%)
- */
-export function SixMonthCashflowChart({
-  data,
-  privacyMode,
-}: SixMonthCashflowChartProps) {
+export function SixMonthCashflowChart({ data }: SixMonthCashflowChartProps) {
+  const { formatMoney } = useMoney();
+
   return (
     <Card className="p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-sm font-bold text-text-main">
-            Dòng tiền 6 tháng &amp; Tỉ lệ tiết kiệm
-          </h2>
-          <p className="text-[11px] text-text-dim">
-            Cột Thu (Xanh) • Chi (Hồng) • Đường % Tiết kiệm (Tím)
-          </p>
-        </div>
+      <div>
+        <h2 className="text-sm font-bold text-text-main">
+          Dòng tiền 6 chu kỳ &amp; Tỉ lệ tiết kiệm
+        </h2>
+        <p className="text-[11px] text-text-dim">
+          Thu (Xanh) • Chi ròng (Hồng) • % Tiết kiệm (Tím)
+        </p>
       </div>
 
       <div className="h-[205px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={data}
-            margin={{ top: 10, right: -12, left: -20, bottom: 0 }}
+            margin={{ top: 10, right: -12, left: -18, bottom: 0 }}
           >
             <XAxis
               dataKey="label"
@@ -52,10 +45,8 @@ export function SixMonthCashflowChart({
               yAxisId="money"
               tickLine={false}
               axisLine={false}
-              tick={{ fontSize: 10, fill: '#71717A' }}
-              tickFormatter={(v: number) =>
-                privacyMode ? '•••' : formatVND(v, { compact: true })
-              }
+              tick={{ fontSize: 11, fill: '#71717A' }}
+              tickFormatter={(v: number) => formatMoney(v, { compact: true })}
             />
             <YAxis
               yAxisId="pct"
@@ -63,25 +54,25 @@ export function SixMonthCashflowChart({
               domain={[-50, 100]}
               tickLine={false}
               axisLine={false}
-              tick={{ fontSize: 10, fill: '#818CF8' }}
+              tick={{ fontSize: 11, fill: '#818CF8' }}
               tickFormatter={(v: number) => `${v}%`}
             />
 
             <Tooltip
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
-                const row = payload[0]?.payload as SixMonthPoint | undefined;
+                const row = payload[0]?.payload as SixCycleCashflowPoint | undefined;
                 if (!row) return null;
                 return (
-                  <div className="rounded-xl bg-zinc-900 border border-white/15 px-3 py-2 text-[11px] text-white shadow-xl space-y-0.5">
-                    <p className="font-bold text-zinc-300">{row.monthKey}</p>
+                  <div className="rounded-xl bg-zinc-900 border border-white/15 px-3 py-2 text-xs text-white shadow-xl space-y-0.5">
+                    <p className="font-bold text-zinc-300">Kỳ {row.cycleKey}</p>
                     <p className="text-emerald-400 tabular-money">
-                      Thu: {privacyMode ? '•••' : formatVND(row.income)}
+                      Thu: {formatMoney(row.income)}
                     </p>
                     <p className="text-rose-400 tabular-money">
-                      Chi: {privacyMode ? '•••' : formatVND(row.expense)}
+                      Chi: {formatMoney(row.expense)}
                     </p>
-                    <p className="text-indigo-400 font-bold tabular-money">
+                    <p className="text-indigo-300 font-bold tabular-money">
                       Tiết kiệm: {row.savingsRate}%
                     </p>
                   </div>

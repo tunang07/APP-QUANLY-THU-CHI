@@ -6,152 +6,161 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { toast } from 'sonner';
-import { AmountDisplay } from '@/components/shared/AmountDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
-import { SwipeableTransactionRow } from '@/components/shared/SwipeableTransactionRow';
+import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
+import { SwipeableLedgerRow } from '@/components/shared/SwipeableLedgerRow';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { getEntryCategoryAmounts } from '@/domain/finance/cycleAnalytics';
+import type { CashflowBehavior, EntryKind, LedgerEntry } from '@/domain/ledger/types';
+import { stripVietnameseAccents } from '@/domain/nlp/vietnameseNlp';
+import type { CycleViewModel } from '@/hooks/useCycleViewModel';
 import {
-  deleteTransactionAtomic,
-  duplicateTransactionAtomic,
-  restoreTransactionAtomic,
-} from '@/db';
-import type { TransactionType } from '@/db/schema';
-import type { useFinanceSummary } from '@/hooks/useFinanceSummary';
-import { formatVND } from '@/lib/finance/formatVND';
-import { stripVietnameseAccents } from '@/lib/finance/vnNlpParser';
+  formatTransactionGroupHeader,
+  getDayStartKey,
+} from '@/lib/finance/dateUtils';
+import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
 
-type SummaryData = NonNullable<ReturnType<typeof useFinanceSummary>>;
-
 interface LedgerTabProps {
-  data: SummaryData;
+  vm: CycleViewModel;
 }
 
-const TYPE_FILTERS: Array<{ id: 'all' | TransactionType; label: string }> = [
+const KIND_FILTERS: Array<{ id: 'all' | EntryKind; label: string }> = [
   { id: 'all', label: 'Tất cả' },
   { id: 'expense', label: 'Chi tiêu' },
   { id: 'income', label: 'Thu nhập' },
+  { id: 'refund', label: 'Hoàn tiền' },
   { id: 'transfer', label: 'Chuyển ví' },
+  { id: 'debt_issue', label: 'Sổ nợ' },
 ];
 
-export function LedgerTab({ data }: LedgerTabProps) {
+export function LedgerTab({ vm }: LedgerTabProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterType, setFilterType] = useState<'all' | TransactionType>('all');
+  const [searchScope, setSearchScope] = useState<'cycle' | 'all_history'>('cycle');
+  const [filterKind, setFilterKind] = useState<'all' | EntryKind>('all');
+  const [filterBehavior, setFilterBehavior] = useState<'all' | CashflowBehavior>('all');
   const [filterWalletId, setFilterWalletId] = useState<string>('all');
-  const [filterCategoryId, setFilterCategoryId] = useState<string>('all');
+
+  const { openQuickAdd, openEditEntry, setWalletManagerOpen } = useUIStore();
+  const softDeleteEntry = useLedgerStore((s) => s.softDeleteEntry);
+  const restoreEntry = useLedgerStore((s) => s.restoreEntry);
 
   const {
-    openQuickAdd,
-    openEditTransaction,
-    setWalletManagerOpen,
-  } = useUIStore();
-
-  const {
-    settings,
-    wallets,
-    categories,
-    dayGroups,
-    categoryMap,
-    walletMap,
-  } = data;
-  const privacy = settings.privacyMode;
+    activeWallets,
+    accountMap,
+    cycleEntries,
+    allActiveEntries,
+  } = vm;
 
   const normQuery = stripVietnameseAccents(searchQuery.trim());
 
-  const { filteredGroups, totalFilteredIn, totalFilteredOut, count } = useMemo(() => {
+  const { groups, totalIn, totalOut, count } = useMemo(() => {
+    // Tìm kiếm toàn bộ lịch sử ngay trong RAM < 2ms! (trị P2 Search)
+    const sourcePool =
+      searchScope === 'all_history' || normQuery.length > 0
+        ? allActiveEntries
+        : cycleEntries;
+
     let inSum = 0;
     let outSum = 0;
-    let txCount = 0;
+    let matchedCount = 0;
 
-    const groups = dayGroups
-      .map((group) => {
-        const matchedItems = group.items.filter((tx) => {
-          if (filterType !== 'all' && tx.type !== filterType) return false;
-          if (
-            filterWalletId !== 'all' &&
-            tx.walletId !== filterWalletId &&
-            tx.toWalletId !== filterWalletId
-          ) {
-            return false;
-          }
-          if (filterCategoryId !== 'all' && tx.categoryId !== filterCategoryId) {
-            return false;
-          }
+    const groupMap = new Map<
+      number,
+      { dayStartMs: number; label: string; net: number; items: LedgerEntry[] }
+    >();
 
-          if (normQuery) {
-            const catName = tx.categoryId
-              ? categoryMap.get(tx.categoryId)?.name ?? ''
-              : '';
-            const walletName = walletMap.get(tx.walletId)?.name ?? '';
-            const tagsStr = (tx.tags ?? []).join(' ');
-            const haystack = stripVietnameseAccents(
-              `${tx.note} ${catName} ${walletName} ${tagsStr} ${tx.amount}`
-            );
-            if (!haystack.includes(normQuery)) return false;
-          }
+    for (const entry of sourcePool) {
+      if (filterKind !== 'all' && entry.kind !== filterKind) {
+        if (!(filterKind === 'debt_issue' && entry.kind === 'debt_settle')) {
+          continue;
+        }
+      }
+      if (filterBehavior !== 'all' && entry.behavior !== filterBehavior) {
+        continue;
+      }
+      if (
+        filterWalletId !== 'all' &&
+        !entry.postings.some((p) => p.accountId === filterWalletId)
+      ) {
+        continue;
+      }
 
-          txCount += 1;
-          if (tx.type === 'income') inSum += tx.amount;
-          if (tx.type === 'expense') outSum += tx.amount;
-          return true;
-        });
+      if (normQuery) {
+        const accountNames = entry.postings
+          .map((p) => accountMap.get(p.accountId)?.name ?? '')
+          .join(' ');
+        const amounts = entry.postings.map((p) => Math.abs(p.amount)).join(' ');
+        const haystack = stripVietnameseAccents(
+          `${entry.note} ${accountNames} ${(entry.tags ?? []).join(' ')} ${amounts} ${entry.budgetCycle}`
+        );
+        if (!haystack.includes(normQuery)) continue;
+      }
 
-        const net = matchedItems.reduce((acc, item) => {
-          if (item.type === 'income') return acc + item.amount;
-          if (item.type === 'expense') return acc - item.amount;
-          return acc;
-        }, 0);
+      matchedCount += 1;
+      const cats = getEntryCategoryAmounts(entry, accountMap);
+      let entryNet = 0;
+      for (const c of cats) {
+        if (c.type === 'income') {
+          inSum += c.signedAmount;
+          entryNet += c.signedAmount;
+        } else {
+          outSum += c.signedAmount;
+          entryNet -= c.signedAmount;
+        }
+      }
 
-        return {
-          ...group,
-          netAmount: net,
-          items: matchedItems,
+      const dayKey = getDayStartKey(entry.occurredAt);
+      let g = groupMap.get(dayKey);
+      if (!g) {
+        g = {
+          dayStartMs: dayKey,
+          label: formatTransactionGroupHeader(entry.occurredAt),
+          net: 0,
+          items: [],
         };
-      })
-      .filter((g) => g.items.length > 0);
+        groupMap.set(dayKey, g);
+      }
+      g.items.push(entry);
+      g.net += entryNet;
+    }
 
     return {
-      filteredGroups: groups,
-      totalFilteredIn: inSum,
-      totalFilteredOut: outSum,
-      count: txCount,
+      groups: Array.from(groupMap.values()).sort(
+        (a, b) => b.dayStartMs - a.dayStartMs
+      ),
+      totalIn: inSum,
+      totalOut: Math.max(0, outSum),
+      count: matchedCount,
     };
   }, [
-    dayGroups,
-    filterType,
-    filterWalletId,
-    filterCategoryId,
+    searchScope,
     normQuery,
-    categoryMap,
-    walletMap,
+    allActiveEntries,
+    cycleEntries,
+    filterKind,
+    filterBehavior,
+    filterWalletId,
+    accountMap,
   ]);
 
-  const handleDelete = async (txId: string) => {
-    const removed = await deleteTransactionAtomic(txId);
+  const handleDelete = async (entryId: string) => {
+    const removed = await softDeleteEntry(entryId);
     if (!removed) return;
-    toast('Đã xóa giao dịch khỏi sổ', {
-      description: `${removed.note} • ${formatVND(removed.amount)}`,
+    toast('Đã xóa mềm giao dịch', {
+      description: removed.note,
       action: {
         label: 'Hoàn tác',
-        onClick: () => {
-          void restoreTransactionAtomic(removed);
-        },
+        onClick: () => void restoreEntry(entryId),
       },
     });
   };
 
-  const handleDuplicate = async (txId: string) => {
-    const dup = await duplicateTransactionAtomic(txId);
-    if (dup) {
-      toast.success(`Đã nhân bản nhanh: ${dup.note}`);
-    }
-  };
-
   return (
     <div className="px-4 space-y-3.5 pb-safe-dock">
-      {/* Thanh tìm kiếm không dấu & có dấu tức thì */}
+      {/* Thanh tìm kiếm toàn lịch sử < 2ms */}
       <div className="relative flex items-center">
         <MagnifyingGlass
           size={17}
@@ -162,8 +171,8 @@ export function LedgerTab({ data }: LedgerTabProps) {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Tìm món ăn, quán cafe, #hashtag, số tiền..."
-          className="w-full min-h-[44px] pl-10 pr-9 rounded-2xl bg-card-bg border border-subtle-border text-xs text-text-main placeholder:text-text-dim focus:outline-none focus:border-emerald-500"
+          placeholder="Tìm toàn bộ lịch sử (phở, highlands, #tag...)"
+          className="w-full min-h-[44px] pl-10 pr-9 rounded-2xl bg-card-bg border border-subtle-border text-text-main placeholder:text-text-dim focus:outline-none focus:border-emerald-500"
         />
         {searchQuery && (
           <button
@@ -176,79 +185,91 @@ export function LedgerTab({ data }: LedgerTabProps) {
         )}
       </div>
 
-      {/* Hàng lọc Loại + Ví */}
+      {/* Bộ lọc Loại + Hành vi + Phạm vi */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        {TYPE_FILTERS.map((opt) => {
-          const active = filterType === opt.id;
-          return (
-            <button
-              key={opt.id}
-              type="button"
-              onClick={() => setFilterType(opt.id)}
-              className={cn(
-                'min-h-[36px] px-3 rounded-full text-xs font-bold shrink-0 transition cursor-pointer',
-                active
-                  ? 'bg-emerald-500 text-zinc-950 shadow-sm'
-                  : 'bg-card-bg border border-subtle-border text-text-sub'
-              )}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
+        <button
+          type="button"
+          onClick={() =>
+            setSearchScope((s) => (s === 'cycle' ? 'all_history' : 'cycle'))
+          }
+          className={cn(
+            'min-h-[36px] px-3 rounded-full text-xs font-bold shrink-0 border cursor-pointer',
+            searchScope === 'all_history' || normQuery.length > 0
+              ? 'bg-indigo-500/15 border-indigo-500 text-tone-indigo'
+              : 'bg-card-bg border-subtle-border text-text-sub'
+          )}
+        >
+          {searchScope === 'all_history' || normQuery.length > 0
+            ? '🌐 Toàn lịch sử'
+            : '📅 Kỳ này'}
+        </button>
+
+        {KIND_FILTERS.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setFilterKind(opt.id)}
+            className={cn(
+              'min-h-[36px] px-3 rounded-full text-xs font-bold shrink-0 transition cursor-pointer',
+              filterKind === opt.id
+                ? 'bg-emerald-500 text-zinc-950'
+                : 'bg-card-bg border border-subtle-border text-text-sub'
+            )}
+          >
+            {opt.label}
+          </button>
+        ))}
+
+        <select
+          value={filterBehavior}
+          onChange={(e) =>
+            setFilterBehavior(e.target.value as 'all' | CashflowBehavior)
+          }
+          className="min-h-[36px] rounded-full bg-card-bg border border-subtle-border px-3 text-xs font-semibold text-text-sub shrink-0"
+        >
+          <option value="all">Mọi hành vi</option>
+          <option value="discretionary">Linh hoạt</option>
+          <option value="fixed">Cố định</option>
+          <option value="irregular">Đột xuất</option>
+        </select>
 
         <select
           value={filterWalletId}
           onChange={(e) => setFilterWalletId(e.target.value)}
           className="min-h-[36px] rounded-full bg-card-bg border border-subtle-border px-3 text-xs font-semibold text-text-sub shrink-0"
         >
-          <option value="all">Mọi ví ({wallets.length})</option>
-          {wallets.map((w) => (
+          <option value="all">Mọi ví ({activeWallets.length})</option>
+          {activeWallets.map((w) => (
             <option key={w.id} value={w.id}>
               {w.icon} {w.name}
             </option>
           ))}
         </select>
-
-        <select
-          value={filterCategoryId}
-          onChange={(e) => setFilterCategoryId(e.target.value)}
-          className="min-h-[36px] rounded-full bg-card-bg border border-subtle-border px-3 text-xs font-semibold text-text-sub shrink-0"
-        >
-          <option value="all">Mọi danh mục</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.icon} {c.name}
-            </option>
-          ))}
-        </select>
       </div>
 
-      {/* Dải tóm tắt kết quả lọc + Nút Quản lý Ví */}
+      {/* Dải tổng hợp */}
       <Card className="px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 text-xs">
           <div>
-            <span className="text-text-dim block text-[10px]">Kết quả</span>
-            <strong className="text-text-main tabular-money">{count} GD</strong>
+            <span className="text-text-dim block text-[11px]">Bút toán</span>
+            <strong className="text-text-main tabular-money">{count}</strong>
           </div>
           <div className="h-6 w-px bg-subtle-border" />
           <div>
-            <span className="text-text-dim block text-[10px]">Tổng thu</span>
-            <AmountDisplay
-              amount={totalFilteredIn}
+            <span className="text-text-dim block text-[11px]">Thu</span>
+            <MoneyDisplay
+              amount={totalIn}
               compact
-              privacyMode={privacy}
-              className="font-bold text-emerald-500"
+              className="font-bold text-tone-emerald"
             />
           </div>
           <div className="h-6 w-px bg-subtle-border" />
           <div>
-            <span className="text-text-dim block text-[10px]">Tổng chi</span>
-            <AmountDisplay
-              amount={totalFilteredOut}
+            <span className="text-text-dim block text-[11px]">Chi ròng</span>
+            <MoneyDisplay
+              amount={totalOut}
               compact
-              privacyMode={privacy}
-              className="font-bold text-rose-500"
+              className="font-bold text-tone-rose"
             />
           </div>
         </div>
@@ -256,19 +277,18 @@ export function LedgerTab({ data }: LedgerTabProps) {
         <button
           type="button"
           onClick={() => setWalletManagerOpen(true)}
-          className="inline-flex items-center gap-1 rounded-xl bg-elevated-bg border border-subtle-border px-2.5 py-1.5 text-[11px] font-bold text-emerald-500 cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-xl bg-elevated-bg border border-subtle-border px-2.5 py-1.5 text-xs font-bold text-tone-emerald cursor-pointer"
         >
           <WalletIcon size={14} weight="duotone" />
-          Khớp ví
+          Đối soát
         </button>
       </Card>
 
-      {/* Danh sách giao dịch theo ngày */}
-      {filteredGroups.length === 0 ? (
+      {groups.length === 0 ? (
         <EmptyState
           emoji="📒"
           title="Không có giao dịch phù hợp"
-          description="Thử đổi từ khóa tìm kiếm hoặc bấm dấu (+) để ghi khoản mới."
+          description="Thử chuyển sang 'Toàn lịch sử', đổi bộ lọc hoặc bấm (+) để ghi mới."
           action={
             <Button size="sm" onClick={() => openQuickAdd()}>
               <Plus size={15} weight="bold" />
@@ -278,40 +298,30 @@ export function LedgerTab({ data }: LedgerTabProps) {
         />
       ) : (
         <div className="space-y-3">
-          {filteredGroups.map((group) => (
+          {groups.map((group) => (
             <Card key={group.dayStartMs} className="overflow-hidden">
-              <div className="px-4 py-2 bg-elevated-bg/70 border-b border-subtle-border flex items-center justify-between">
+              <div className="px-4 py-2 bg-elevated-bg/75 border-b border-subtle-border flex items-center justify-between">
                 <span className="text-xs font-bold text-text-main">
                   {group.label}
                 </span>
-                <span
+                <MoneyDisplay
+                  amount={group.net}
+                  showSign
                   className={cn(
-                    'text-xs font-bold tabular-money',
-                    group.netAmount >= 0 ? 'text-emerald-500' : 'text-text-sub'
+                    'text-xs font-bold',
+                    group.net >= 0 ? 'text-tone-emerald' : 'text-text-sub'
                   )}
-                >
-                  {privacy
-                    ? '•••.•••đ'
-                    : formatVND(group.netAmount, { showSign: true })}
-                </span>
+                />
               </div>
 
               <div className="divide-y divide-subtle-border">
-                {group.items.map((tx) => (
-                  <SwipeableTransactionRow
-                    key={tx.id}
-                    tx={tx}
-                    category={
-                      tx.categoryId ? categoryMap.get(tx.categoryId) : undefined
-                    }
-                    wallet={walletMap.get(tx.walletId)}
-                    toWallet={
-                      tx.toWalletId ? walletMap.get(tx.toWalletId) : undefined
-                    }
-                    privacyMode={privacy}
-                    onEdit={openEditTransaction}
-                    onDelete={handleDelete}
-                    onDuplicate={handleDuplicate}
+                {group.items.map((entry) => (
+                  <SwipeableLedgerRow
+                    key={entry.id}
+                    entry={entry}
+                    accountMap={accountMap}
+                    onEdit={openEditEntry}
+                    onDelete={(id) => void handleDelete(id)}
                   />
                 ))}
               </div>

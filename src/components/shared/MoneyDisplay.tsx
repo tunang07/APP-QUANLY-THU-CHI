@@ -1,29 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatVND, type FormatVNDOptions } from '@/lib/finance/formatVND';
+import { useLedgerStore } from '@/stores/useLedgerStore';
 import { cn } from '@/lib/utils';
 
-interface AmountDisplayProps extends FormatVNDOptions {
+interface MoneyDisplayProps extends Omit<FormatVNDOptions, 'masked'> {
   amount: number;
-  privacyMode?: boolean;
   animate?: boolean;
   className?: string;
-  onDoubleTap?: () => void;
+  allowDoubleTapToggle?: boolean;
 }
 
 /**
- * Hiển thị số tiền VND chuẩn tabular-nums kèm hiệu ứng đếm số mượt 60fps
- * và hỗ trợ chạm đúp để bật/tắt nhanh chế độ Ẩn số dư (Privacy Blur Mode).
+ * Component hiển thị tiền tệ duy nhất chuẩn tabular-nums, tích hợp tự động Privacy Mode
+ * từ In-Memory Ledger Store (không bao giờ cần truyền thủ công prop privacyMode -> không thể quên!).
  */
-export function AmountDisplay({
+export function MoneyDisplay({
   amount,
-  privacyMode = false,
   animate = true,
   compact,
   showSign,
   hideSymbol,
   className,
-  onDoubleTap,
-}: AmountDisplayProps) {
+  allowDoubleTapToggle = false,
+}: MoneyDisplayProps) {
+  const privacyMode = useLedgerStore((s) => s.settings.privacyMode);
+  const updateSettings = useLedgerStore((s) => s.updateSettings);
+
   const [displayValue, setDisplayValue] = useState(amount);
   const prevValueRef = useRef(amount);
   const lastTapRef = useRef(0);
@@ -39,17 +41,15 @@ export function AmountDisplay({
     const endVal = amount;
     if (startVal === endVal) return;
 
-    const duration = 360;
+    const duration = 320;
     const startTime = performance.now();
     let rafId = 0;
 
     const step = (now: number) => {
       const elapsed = now - startTime;
       const progress = Math.min(1, elapsed / duration);
-      // Cubic ease-out chuẩn iOS
       const eased = 1 - Math.pow(1 - progress, 3);
-      const current = Math.round(startVal + (endVal - startVal) * eased);
-      setDisplayValue(current);
+      setDisplayValue(Math.round(startVal + (endVal - startVal) * eased));
 
       if (progress < 1) {
         rafId = requestAnimationFrame(step);
@@ -63,10 +63,10 @@ export function AmountDisplay({
   }, [amount, animate, privacyMode]);
 
   const handleClick = () => {
-    if (!onDoubleTap) return;
+    if (!allowDoubleTapToggle) return;
     const now = Date.now();
     if (now - lastTapRef.current < 320) {
-      onDoubleTap();
+      void updateSettings({ privacyMode: !privacyMode });
       lastTapRef.current = 0;
     } else {
       lastTapRef.current = now;
@@ -79,10 +79,10 @@ export function AmountDisplay({
       className={cn(
         'tabular-money inline-block transition-all duration-200',
         privacyMode && 'tracking-wider select-none',
-        onDoubleTap && 'cursor-pointer',
+        allowDoubleTapToggle && 'cursor-pointer',
         className
       )}
-      title={onDoubleTap ? 'Chạm 2 lần để ẩn/hiện số dư' : undefined}
+      title={allowDoubleTapToggle ? 'Chạm 2 lần để ẩn/hiện số tiền' : undefined}
     >
       {formatVND(displayValue, {
         compact,

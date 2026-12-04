@@ -4,4 +4,6 @@ dist
 .env
 .env.*
 *.log
+*.tsbuildinfo
 .DS_Store
+coverage

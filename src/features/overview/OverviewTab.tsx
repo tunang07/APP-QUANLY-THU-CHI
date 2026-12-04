@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowRight,
   Flame,
@@ -6,145 +6,114 @@ import {
   PencilSimple,
   PlayCircle,
   Plus,
+  ShieldWarning,
   Sparkle,
 } from '@phosphor-icons/react';
 import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
-import { AmountDisplay } from '@/components/shared/AmountDisplay';
 import { EmptyState } from '@/components/shared/EmptyState';
-import { SwipeableTransactionRow } from '@/components/shared/SwipeableTransactionRow';
+import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
+import { SwipeableLedgerRow } from '@/components/shared/SwipeableLedgerRow';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import {
-  db,
-  deleteTransactionAtomic,
-  duplicateTransactionAtomic,
-  restoreTransactionAtomic,
-} from '@/db';
-import { seedStudentDemoData } from '@/db/seed';
-import type { useFinanceSummary } from '@/hooks/useFinanceSummary';
+import type { CycleViewModel } from '@/hooks/useCycleViewModel';
 import { useHaptics } from '@/hooks/useHaptics';
-import { formatVND, toPhoBowls } from '@/lib/finance/formatVND';
-import { generateSmartLocalInsights } from '@/lib/finance/insightsEngine';
+import { useMoney } from '@/hooks/useMoney';
+import { toPhoBowls } from '@/lib/finance/formatVND';
+import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
 import { BalanceCarousel } from './BalanceCarousel';
 
-type SummaryData = NonNullable<ReturnType<typeof useFinanceSummary>>;
-
 interface OverviewTabProps {
-  data: SummaryData;
+  vm: CycleViewModel;
 }
 
-export function OverviewTab({ data }: OverviewTabProps) {
+export function OverviewTab({ vm }: OverviewTabProps) {
   const [seeding, setSeeding] = useState(false);
   const [editingBudget, setEditingBudget] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState('');
 
   const {
-    selectedMonth,
     openQuickAdd,
-    openEditTransaction,
+    openEditEntry,
     setActiveTab,
     setWalletManagerOpen,
     setWrappedModalOpen,
   } = useUIStore();
+
+  const updateSettings = useLedgerStore((s) => s.updateSettings);
+  const softDeleteEntry = useLedgerStore((s) => s.softDeleteEntry);
+  const restoreEntry = useLedgerStore((s) => s.restoreEntry);
+  const rebuildDemoAndSwitch = useLedgerStore((s) => s.rebuildDemoAndSwitch);
+
   const { triggerLight, triggerSuccess } = useHaptics();
+  const { formatMoney } = useMoney();
 
   const {
+    tenant,
     settings,
-    wallets,
-    walletMap,
-    categoryMap,
-    monthTransactions,
-    sixMonthTransactions,
+    activeWallets,
+    accountMap,
+    allActiveEntries,
     dayGroups,
-    totalTransactionCount,
-    netWorth,
-    totalSavings,
-    totalSavingsTarget,
-    monthlyIncome,
-    monthlyExpense,
-    zeroSpendDays,
+    derived,
+    totals,
     safeToSpend,
-    recurringBills,
-  } = data;
+    zeroSpendDays,
+    insights,
+    totalEnvelopeTarget,
+    cycleWindow,
+  } = vm;
 
-  const privacy = settings.privacyMode;
+  // Nhắc sao lưu nếu đã quá 14 ngày chưa backup (Chống iOS Storage Eviction!)
+  const daysSinceBackup = settings.lastBackupAt
+    ? Math.floor((Date.now() - settings.lastBackupAt) / 86_400_000)
+    : null;
+  const needsBackupNudge =
+    tenant === 'prod' &&
+    allActiveEntries.length >= 5 &&
+    (daysSinceBackup === null || daysSinceBackup >= 14);
 
-  const insights = useMemo(
-    () =>
-      generateSmartLocalInsights({
-        monthTransactions,
-        sixMonthTransactions,
-        recurringBills,
-        wallets,
-        zeroSpendDays,
-        monthKey: selectedMonth,
-        privacyMode: privacy,
-      }),
-    [
-      monthTransactions,
-      sixMonthTransactions,
-      recurringBills,
-      wallets,
-      zeroSpendDays,
-      selectedMonth,
-      privacy,
-    ]
-  );
-
-  const handleTogglePrivacy = async () => {
-    triggerLight();
-    await db.settings.update('default', { privacyMode: !privacy });
-  };
-
-  const handleLoadSeed = async () => {
+  const handleOpenDemoSandbox = async () => {
     setSeeding(true);
     try {
-      const res = await seedStudentDemoData();
+      const res = await rebuildDemoAndSwitch();
       triggerSuccess();
-      confetti({ particleCount: 75, spread: 65, origin: { y: 0.7 } });
+      confetti({ particleCount: 70, spread: 65, origin: { y: 0.7 } });
       toast.success(
-        `Đã nạp ${res.transactionCount} giao dịch mẫu Sinh viên 2 tháng!`
+        `Đã mở Sandbox Minh họa (${res.entryCount} bút toán kép) — Sổ thật của bạn hoàn toàn tách biệt!`
       );
     } finally {
       setSeeding(false);
     }
   };
 
-  const handleDeleteTx = async (txId: string) => {
+  const handleDelete = async (entryId: string) => {
     triggerLight();
-    const removed = await deleteTransactionAtomic(txId);
+    const removed = await softDeleteEntry(entryId);
     if (!removed) return;
 
-    toast('Đã xóa giao dịch', {
-      description: `${removed.note || 'Giao dịch'} • ${formatVND(removed.amount)}`,
+    toast('Đã chuyển bút toán vào thùng rác mềm', {
+      description: removed.note || 'Giao dịch sổ cái',
       action: {
         label: 'Hoàn tác',
         onClick: () => {
-          void restoreTransactionAtomic(removed);
-          toast.success('Đã khôi phục giao dịch & đồng bộ lại ví');
+          void restoreEntry(entryId);
+          toast.success('Đã khôi phục nguyên trạng bút toán!');
         },
       },
     });
   };
 
-  const handleDuplicateTx = async (txId: string) => {
-    const dup = await duplicateTransactionAtomic(txId);
-    if (dup) {
-      toast.success(`Đã nhân bản: ${dup.note} (${formatVND(dup.amount)})`);
-    }
-  };
-
   const handleSaveBudget = async () => {
     const nextVal = Math.round(Number(budgetDraft));
     if (Number.isFinite(nextVal) && nextVal >= 500_000) {
-      await db.settings.update('default', { monthlyBudget: nextVal });
-      toast.success(`Đã đặt ngân sách tháng: ${formatVND(nextVal)}`);
+      await updateSettings({ monthlyBudget: nextVal });
+      toast.success(`Đã đặt ngân sách kỳ: ${formatMoney(nextVal)}`);
       setEditingBudget(false);
     } else {
-      toast.error('Ngân sách tháng tối thiểu 500.000đ');
+      toast.error('Ngân sách tối thiểu 500.000đ');
     }
   };
 
@@ -161,35 +130,62 @@ export function OverviewTab({ data }: OverviewTabProps) {
 
   return (
     <div className="px-4 space-y-4 pb-safe-dock">
-      {/* Thẻ Onboarding khi chưa có dữ liệu */}
-      {totalTransactionCount === 0 && (
-        <Card className="relative overflow-hidden p-4 border-emerald-500/30 bg-gradient-to-br from-emerald-500/15 via-card-bg to-indigo-500/10">
+      {/* Cảnh báo sao lưu sau 14 ngày trên sổ thật */}
+      {needsBackupNudge && (
+        <Card className="p-3.5 border-amber-500/35 bg-amber-500/10 flex items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldWarning
+              size={19}
+              weight="duotone"
+              className="text-tone-amber shrink-0 mt-0.5"
+            />
+            <div className="text-xs">
+              <p className="font-bold text-text-main">
+                {daysSinceBackup === null
+                  ? 'Chưa có bản sao lưu iCloud nào'
+                  : `Đã ${daysSinceBackup} ngày bạn chưa sao lưu sổ`}
+              </p>
+              <p className="text-[11px] text-text-sub">
+                Xuất 1 file JSON sang iCloud để chống iOS tự dọn bộ nhớ.
+              </p>
+            </div>
+          </div>
+          <Button size="sm" variant="secondary" onClick={() => setActiveTab('hub')}>
+            Sao lưu
+          </Button>
+        </Card>
+      )}
+
+      {/* Thẻ Khởi động nhanh Sandbox Minh họa (Multi-Tenant an toàn tuyệt đối P0-2) */}
+      {tenant === 'prod' && allActiveEntries.length === 0 && (
+        <Card className="relative overflow-hidden p-4 border-emerald-500/35 bg-gradient-to-br from-emerald-500/12 via-card-bg to-indigo-500/10">
           <div className="flex items-start gap-3">
             <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-2xl shrink-0">
               🚀
             </div>
             <div className="space-y-1.5 flex-1">
-              <div className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-400">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-tone-emerald">
                 <Sparkle size={12} weight="fill" />
-                Khởi động nhanh 1 chạm
-              </div>
-              <h2 className="text-sm font-bold text-text-main">
-                Nạp dữ liệu mẫu Sinh viên Năm 2 (2 tháng)
+                Sổ thật đang sạch 0đ
+              </span>
+              <h2 className="text-sm font-extrabold text-text-main">
+                Bắt đầu ghi thật hoặc xem thử Sandbox Minh họa
               </h2>
               <p className="text-xs text-text-sub leading-relaxed">
-                Khám phá ngay toàn bộ biểu đồ Burn Rate, Sankey, Lịch nhiệt, VietQR đòi nợ &amp; Finance Wrapped với bộ dữ liệu mẫu sát thực tế.
+                Dữ liệu minh họa chạy trên database riêng biệt (<code className="font-semibold">vibevidb_demo</code>), tuyệt đối không bao giờ ghi đè hay làm mất dữ liệu thật của bạn.
               </p>
               <div className="pt-1.5 flex flex-wrap gap-2">
-                <Button size="sm" onClick={handleLoadSeed} disabled={seeding}>
-                  {seeding ? 'Đang tạo dữ liệu...' : '✨ Nạp dữ liệu mẫu ngay'}
+                <Button size="sm" onClick={() => openQuickAdd()}>
+                  <Plus size={14} weight="bold" />
+                  Ghi khoản thật đầu tiên
                 </Button>
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => openQuickAdd()}
+                  onClick={() => void handleOpenDemoSandbox()}
+                  disabled={seeding}
                 >
-                  <Plus size={14} weight="bold" />
-                  Tự ghi món đầu tiên
+                  {seeding ? 'Đang tạo...' : '🧪 Mở Sandbox Minh họa'}
                 </Button>
               </div>
             </div>
@@ -199,17 +195,20 @@ export function OverviewTab({ data }: OverviewTabProps) {
 
       {/* 1. APPLE WALLET 3-SLIDE CAROUSEL */}
       <BalanceCarousel
-        netWorth={netWorth}
-        monthlyIncome={monthlyIncome}
-        monthlyExpense={monthlyExpense}
-        totalSavings={totalSavings}
-        totalSavingsTarget={totalSavingsTarget}
-        walletCount={wallets.length}
-        privacyMode={privacy}
-        onTogglePrivacy={handleTogglePrivacy}
+        netWorth={derived.netWorth}
+        totalReceivables={derived.totalReceivables}
+        totalPayables={derived.totalPayables}
+        cycleIncome={totals.totalIncome}
+        cycleExpense={totals.totalExpense}
+        fixedExpense={totals.fixedExpense}
+        discretionaryExpense={totals.discretionaryExpense + totals.irregularExpense}
+        totalRefunds={totals.totalRefunds}
+        totalEnvelopes={derived.totalEnvelopes}
+        totalEnvelopeTarget={totalEnvelopeTarget}
+        walletCount={activeWallets.length}
       />
 
-      {/* 2. ĐỒNG HỒ SAFE-TO-SPEND DAILY GAUGE */}
+      {/* 2. ĐỒNG HỒ SAFE-TO-SPEND (RÀNG BUỘC TRẠNG THÁI PAST | CURRENT | FUTURE — TRỊ P1-3!) */}
       <Card className="p-4 space-y-3">
         <div className="flex items-center gap-4">
           <div className="relative w-[104px] h-[104px] shrink-0 flex items-center justify-center">
@@ -237,8 +236,12 @@ export function OverviewTab({ data }: OverviewTabProps) {
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1">
-              <span className="text-[10px] font-semibold text-text-dim">
-                Còn {safeToSpend.daysRemaining} ngày
+              <span className="text-[11px] font-semibold text-text-dim">
+                {safeToSpend.temporalStatus === 'CURRENT'
+                  ? `Còn ${safeToSpend.daysRemaining}n`
+                  : safeToSpend.temporalStatus === 'PAST'
+                    ? 'Đã kết'
+                    : 'Dự kiến'}
               </span>
               <span
                 className="text-xs font-extrabold tabular-money"
@@ -259,47 +262,61 @@ export function OverviewTab({ data }: OverviewTabProps) {
                 }}
                 className="inline-flex items-center gap-1 text-xs font-bold text-text-sub hover:text-text-main cursor-pointer"
               >
-                <span>Hôm nay được tiêu</span>
+                <span>
+                  {safeToSpend.temporalStatus === 'CURRENT'
+                    ? 'Hôm nay được tiêu'
+                    : safeToSpend.temporalStatus === 'PAST'
+                      ? 'Dư ngân sách kỳ'
+                      : 'Ngân sách dự kiến'}
+                </span>
                 <PencilSimple size={12} />
               </button>
 
               {zeroSpendDays > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/25 px-2 py-0.5 text-[10px] font-bold text-amber-500">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] font-bold text-tone-amber">
                   <Flame size={11} weight="fill" />
                   {zeroSpendDays} ngày 0đ
                 </span>
               )}
             </div>
 
-            <AmountDisplay
+            <MoneyDisplay
               amount={safeToSpend.remainingToday}
-              privacyMode={privacy}
               className={cn(
                 'text-2xl font-extrabold tracking-tight',
-                safeToSpend.status === 'safe' && 'text-emerald-500',
-                safeToSpend.status === 'warning' && 'text-amber-500',
-                safeToSpend.status === 'danger' && 'text-rose-500'
+                safeToSpend.status === 'safe' && 'text-tone-emerald',
+                safeToSpend.status === 'warning' && 'text-tone-amber',
+                safeToSpend.status === 'danger' && 'text-tone-rose'
               )}
             />
 
             <p className="text-[11px] leading-snug text-text-sub">
-              {safeToSpend.status === 'danger' ? (
+              {safeToSpend.temporalStatus !== 'CURRENT' ? (
                 <>
-                  Lố định mức hôm nay! Cần giảm{' '}
-                  <strong className="text-rose-500 tabular-money">
-                    {privacy ? '•••đ' : formatVND(safeToSpend.rebalanceCutTomorrow)}
-                  </strong>
-                  /ngày từ mai để không thủng ngân sách.
+                  Tổng chi ròng kỳ {cycleWindow.label}:{' '}
+                  <MoneyDisplay
+                    amount={safeToSpend.spentTotalCycle}
+                    className="font-bold text-text-main"
+                  />
+                </>
+              ) : safeToSpend.status === 'danger' ? (
+                <>
+                  Vượt định mức hôm nay! Cần giảm{' '}
+                  <MoneyDisplay
+                    amount={safeToSpend.rebalanceCutTomorrow}
+                    className="font-bold text-tone-rose"
+                  />
+                  /ngày từ mai.
                 </>
               ) : (
                 <>
-                  Ngân sách:{' '}
-                  <strong className="text-text-main tabular-money">
-                    {privacy
-                      ? '•••'
-                      : formatVND(settings.monthlyBudget, { compact: true })}
-                  </strong>{' '}
-                  • Dư ~{toPhoBowls(Math.max(0, safeToSpend.remainingToday))} bát phở hôm nay
+                  Hạn mức kỳ:{' '}
+                  <MoneyDisplay
+                    amount={settings.monthlyBudget}
+                    compact
+                    className="font-bold text-text-main"
+                  />{' '}
+                  • Dư ~{toPhoBowls(Math.max(0, safeToSpend.remainingToday))} bát phở
                 </>
               )}
             </p>
@@ -313,31 +330,31 @@ export function OverviewTab({ data }: OverviewTabProps) {
               inputMode="numeric"
               value={budgetDraft}
               onChange={(e) => setBudgetDraft(e.target.value)}
-              placeholder="Ngân sách mục tiêu tháng"
-              className="flex-1 min-h-[40px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-xs font-bold tabular-money text-text-main focus:outline-none"
+              placeholder="Ngân sách mục tiêu kỳ"
+              className="flex-1 min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 font-bold tabular-money text-text-main focus:outline-none"
             />
-            <Button size="sm" onClick={handleSaveBudget}>
-              Lưu hạn mức
+            <Button size="sm" onClick={() => void handleSaveBudget()}>
+              Lưu
             </Button>
           </div>
         )}
       </Card>
 
-      {/* 3. DẢI THẺ TRỢ LÝ CẢNH BÁO THÔNG MINH (SMART LOCAL INSIGHTS) */}
+      {/* 3. TRỢ LÝ CẢNH BÁO THÔNG MINH (CHỐNG NHIỄU CHI CỐ ĐỊNH + 100% PRIVACY SAFE) */}
       {insights.length > 0 && (
         <section className="space-y-2">
           <div className="flex items-center justify-between px-0.5">
             <h2 className="text-sm font-bold text-text-main flex items-center gap-1.5">
-              <Sparkle size={15} weight="fill" className="text-emerald-500" />
+              <Sparkle size={15} weight="fill" className="text-tone-emerald" />
               Trợ lý cảnh báo thông minh
             </h2>
             <button
               type="button"
               onClick={() => setWrappedModalOpen(true)}
-              className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-1 text-[11px] font-bold text-indigo-400 hover:bg-indigo-500/25 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-1 text-[11px] font-bold text-tone-indigo cursor-pointer"
             >
               <PlayCircle size={14} weight="fill" />
-              Finance Wrapped
+              Wrapped
             </button>
           </div>
 
@@ -346,7 +363,7 @@ export function OverviewTab({ data }: OverviewTabProps) {
               <Card
                 key={ins.id}
                 className={cn(
-                  'min-w-[235px] max-w-[255px] p-3.5 shrink-0 space-y-1',
+                  'min-w-[235px] max-w-[260px] p-3.5 shrink-0 space-y-1',
                   ins.tone === 'rose' && 'border-rose-500/25 bg-rose-500/[0.05]',
                   ins.tone === 'amber' && 'border-amber-500/25 bg-amber-500/[0.05]',
                   ins.tone === 'emerald' &&
@@ -355,11 +372,20 @@ export function OverviewTab({ data }: OverviewTabProps) {
                     'border-indigo-500/25 bg-indigo-500/[0.05]'
                 )}
               >
-                <div className="flex items-center gap-2">
-                  <span className="text-base">{ins.emoji}</span>
-                  <p className="text-xs font-extrabold text-text-main truncate">
-                    {ins.title}
-                  </p>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-base">{ins.emoji}</span>
+                    <p className="text-xs font-extrabold text-text-main truncate">
+                      {ins.title}
+                    </p>
+                  </div>
+                  {ins.moneyValue !== undefined && (
+                    <MoneyDisplay
+                      amount={ins.moneyValue}
+                      compact
+                      className="text-xs font-extrabold text-text-main shrink-0"
+                    />
+                  )}
                 </div>
                 <p className="text-[11px] leading-relaxed text-text-sub">
                   {ins.description}
@@ -370,80 +396,80 @@ export function OverviewTab({ data }: OverviewTabProps) {
         </section>
       )}
 
-      {/* 4. HỆ THỐNG VÍ & NGÂN HÀNG VIỆT NAM */}
+      {/* 4. HỆ THỐNG VÍ & NGÂN HÀNG */}
       <section className="space-y-2">
         <div className="flex items-center justify-between px-0.5">
           <h2 className="text-sm font-bold text-text-main">
-            Ví &amp; Ngân hàng của tôi
+            Ví khả dụng &amp; Đối soát
           </h2>
           <button
             type="button"
             onClick={() => setWalletManagerOpen(true)}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-500 hover:opacity-80 cursor-pointer"
+            className="inline-flex items-center gap-1 text-xs font-bold text-tone-emerald cursor-pointer"
           >
             <GearSix size={14} weight="duotone" />
-            Quản lý &amp; Khớp số
+            Quản lý &amp; Đối soát
           </button>
         </div>
 
         <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1 -mx-4 px-4">
-          {wallets.map((w) => (
-            <Card
-              key={w.id}
-              onClick={() => setWalletManagerOpen(true)}
-              className="min-w-[148px] p-3.5 shrink-0 flex flex-col justify-between gap-2.5 cursor-pointer hover:border-emerald-500/30 transition"
-            >
-              <div className="flex items-center justify-between">
-                <span
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-base"
-                  style={{
-                    backgroundColor: `${w.color}20`,
-                    border: `1px solid ${w.color}38`,
-                  }}
-                >
-                  {w.icon}
-                </span>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-text-dim">
-                  {w.type === 'credit' ? 'Trả sau' : w.bankCode ?? w.type}
-                </span>
-              </div>
+          {activeWallets.map((w) => {
+            const freeBal = derived.walletAvailableTotals.get(w.id) ?? 0;
+            const bankTotal = derived.walletBankTotals.get(w.id) ?? 0;
+            return (
+              <Card
+                key={w.id}
+                onClick={() => setWalletManagerOpen(true)}
+                className="min-w-[154px] p-3.5 shrink-0 flex flex-col justify-between gap-2 cursor-pointer hover:border-emerald-500/35 transition"
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className="w-8 h-8 rounded-xl flex items-center justify-center text-base"
+                    style={{
+                      backgroundColor: `${w.color}20`,
+                      border: `1px solid ${w.color}38`,
+                    }}
+                  >
+                    {w.icon}
+                  </span>
+                  <span className="text-[11px] font-bold uppercase text-text-dim">
+                    {w.walletSubType === 'credit' ? 'Trả sau' : w.bankCode ?? 'Ví'}
+                  </span>
+                </div>
 
-              <div>
-                <p className="text-xs font-semibold text-text-sub truncate">
-                  {w.name}
-                </p>
-                <AmountDisplay
-                  amount={w.balance}
-                  privacyMode={privacy}
-                  className={cn(
-                    'text-sm font-extrabold mt-0.5',
-                    w.balance < 0 ? 'text-rose-500' : 'text-text-main'
-                  )}
-                />
-                {w.type === 'credit' && w.creditLimit && (
-                  <p className="text-[10px] text-text-dim tabular-money mt-0.5">
-                    Còn dùng:{' '}
-                    {privacy
-                      ? '•••'
-                      : formatVND(w.creditLimit + w.balance, { compact: true })}
+                <div>
+                  <p className="text-xs font-semibold text-text-sub truncate">
+                    {w.name}
                   </p>
-                )}
-              </div>
-            </Card>
-          ))}
+                  <MoneyDisplay
+                    amount={freeBal}
+                    className={cn(
+                      'text-sm font-extrabold mt-0.5',
+                      freeBal < 0 ? 'text-tone-rose' : 'text-text-main'
+                    )}
+                  />
+                  {bankTotal !== freeBal && (
+                    <p className="text-[11px] text-text-dim tabular-money mt-0.5">
+                      App NH: <MoneyDisplay amount={bankTotal} compact />
+                    </p>
+                  )}
+                </div>
+              </Card>
+            );
+          })}
         </div>
       </section>
 
-      {/* 5. DANH SÁCH GIAO DỊCH GẦN ĐÂY (VUỐT PHẢI NHÂN BẢN / VUỐT TRÁI SỬA XÓA) */}
+      {/* 5. GIAO DỊCH GẦN ĐÂY */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-0.5">
           <div>
             <h2 className="text-sm font-bold text-text-main">
-              Giao dịch gần đây
+              Bút toán gần đây
             </h2>
             {dayGroups.length > 0 && (
-              <p className="text-[10px] text-text-dim">
-                Vuốt phải để nhân bản • Vuốt trái để sửa/xóa
+              <p className="text-[11px] text-text-dim">
+                Chạm để sửa • Vuốt trái để xóa mềm (có Hoàn tác)
               </p>
             )}
           </div>
@@ -451,9 +477,9 @@ export function OverviewTab({ data }: OverviewTabProps) {
             <button
               type="button"
               onClick={() => setActiveTab('ledger')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-500 hover:opacity-80 cursor-pointer"
+              className="inline-flex items-center gap-1 text-xs font-bold text-tone-emerald cursor-pointer"
             >
-              Mở sổ đầy đủ
+              Mở sổ
               <ArrowRight size={13} weight="bold" />
             </button>
           )}
@@ -462,8 +488,8 @@ export function OverviewTab({ data }: OverviewTabProps) {
         {dayGroups.length === 0 ? (
           <EmptyState
             emoji="🍜"
-            title="Chưa có giao dịch trong tháng này"
-            description="Bấm dấu (+) ở giữa thanh điều hướng dưới cùng để ghi chép dưới 3 giây."
+            title="Chưa có giao dịch trong chu kỳ này"
+            description="Bấm dấu (+) ở giữa thanh điều hướng dưới cùng để ghi chép dưới 2 giây."
             action={
               <Button size="sm" onClick={() => openQuickAdd()}>
                 <Plus size={15} weight="bold" />
@@ -475,42 +501,28 @@ export function OverviewTab({ data }: OverviewTabProps) {
           <div className="space-y-3">
             {dayGroups.slice(0, 4).map((group) => (
               <Card key={group.dayStartMs} className="overflow-hidden">
-                <div className="px-4 py-2 bg-elevated-bg/70 border-b border-subtle-border flex items-center justify-between">
+                <div className="px-4 py-2 bg-elevated-bg/75 border-b border-subtle-border flex items-center justify-between">
                   <span className="text-xs font-bold text-text-main">
                     {group.label}
                   </span>
-                  <span
+                  <MoneyDisplay
+                    amount={group.netCashflow}
+                    showSign
                     className={cn(
-                      'text-xs font-bold tabular-money',
-                      group.netAmount >= 0 ? 'text-emerald-500' : 'text-text-sub'
+                      'text-xs font-bold',
+                      group.netCashflow >= 0 ? 'text-tone-emerald' : 'text-text-sub'
                     )}
-                  >
-                    {privacy
-                      ? '•••.•••đ'
-                      : formatVND(group.netAmount, { showSign: true })}
-                  </span>
+                  />
                 </div>
 
                 <div className="divide-y divide-subtle-border">
-                  {group.items.slice(0, 6).map((tx) => (
-                    <SwipeableTransactionRow
-                      key={tx.id}
-                      tx={tx}
-                      category={
-                        tx.categoryId
-                          ? categoryMap.get(tx.categoryId)
-                          : undefined
-                      }
-                      wallet={walletMap.get(tx.walletId)}
-                      toWallet={
-                        tx.toWalletId
-                          ? walletMap.get(tx.toWalletId)
-                          : undefined
-                      }
-                      privacyMode={privacy}
-                      onEdit={openEditTransaction}
-                      onDelete={handleDeleteTx}
-                      onDuplicate={handleDuplicateTx}
+                  {group.items.slice(0, 6).map((entry) => (
+                    <SwipeableLedgerRow
+                      key={entry.id}
+                      entry={entry}
+                      accountMap={accountMap}
+                      onEdit={openEditEntry}
+                      onDelete={(id) => void handleDelete(id)}
                     />
                   ))}
                 </div>

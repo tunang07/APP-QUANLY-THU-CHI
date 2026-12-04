@@ -1,139 +1,196 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Flame } from '@phosphor-icons/react';
 import {
   Area,
   AreaChart,
   ReferenceLine,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
+import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
 import { Card } from '@/components/ui/card';
-import type { BurnRatePoint } from '@/lib/finance/analyticsEngine';
-import { formatVND } from '@/lib/finance/formatVND';
+import type { CycleBurnPoint } from '@/domain/finance/cycleAnalytics';
+import { useMoney } from '@/hooks/useMoney';
 import { cn } from '@/lib/utils';
 
 interface CumulativeBurnChartProps {
-  data: BurnRatePoint[];
+  data: CycleBurnPoint[];
   monthlyBudget: number;
-  privacyMode: boolean;
+  excludeFixed: boolean;
 }
 
 /**
- * Biểu đồ Đường Chi Tiêu Lũy Kế kiểu Copilot Money & Apple Stocks:
- * Đặt ngón tay rê ngang (Touch Scrubbing) để so sánh chính xác ngày thứ N tháng này vs tháng trước.
+ * Biểu đồ Đường Chi Tiêu Lũy Kế chuẩn Apple Stocks (trị P1-22 & P1-23!):
+ * - Pointer-Capture chỉ khóa trượt ngang khi góc ngang |Δx| > 1.5|Δy|, giữ touch-action: pan-y để không cướp cuộn trang!
+ * - ReferenceLine đặt `ifOverflow="extendDomain"` để vạch ngân sách không bao giờ biến mất!
  */
 export function CumulativeBurnChart({
   data,
   monthlyBudget,
-  privacyMode,
+  excludeFixed,
 }: CumulativeBurnChartProps) {
-  const latestActivePoint =
-    [...data].reverse().find((p) => p.thisMonth !== null) ?? data[0];
+  const { formatMoney } = useMoney();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const pointerStartRef = useRef<{ x: number; y: number; locked: boolean } | null>(
+    null
+  );
 
-  const [scrubPoint, setScrubPoint] = useState<BurnRatePoint | null>(null);
-  const active = scrubPoint ?? latestActivePoint;
+  const latestPoint =
+    [...data].reverse().find((p) => p.thisCycle !== null) ?? data[0];
+  const [scrubIndex, setScrubIndex] = useState<number | null>(null);
 
-  const currVal = active?.thisMonth ?? active?.prevMonth ?? 0;
-  const prevVal = active?.prevMonth ?? 0;
-  const diff = (active?.thisMonth ?? prevVal) - prevVal;
+  const active =
+    scrubIndex !== null && data[scrubIndex] ? data[scrubIndex] : latestPoint;
+
+  const updateIndexFromClientX = (clientX: number) => {
+    const el = containerRef.current;
+    if (!el || data.length === 0) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const idx = Math.min(
+      data.length - 1,
+      Math.max(0, Math.round(ratio * (data.length - 1)))
+    );
+    setScrubIndex(idx);
+  };
+
+  const currVal = active?.thisCycle ?? active?.prevCycle ?? 0;
+  const prevVal = active?.prevCycle ?? 0;
+  const diff = (active?.thisCycle ?? prevVal) - prevVal;
 
   return (
     <Card className="p-4 space-y-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-text-sub">
-            <Flame size={15} weight="fill" className="text-rose-500" />
-            <span>Tốc độ đốt tiền lũy kế (Ngày {active?.day ?? 1})</span>
+            <Flame size={15} weight="fill" className="text-tone-rose" />
+            <span>
+              Đốt tiền lũy kế {excludeFixed ? '(Linh hoạt)' : '(Toàn bộ)'} •{' '}
+              {active?.label ?? ''}
+            </span>
           </div>
           <p className="text-xl font-extrabold tabular-money text-text-main mt-0.5">
-            {privacyMode
-              ? '•••.•••đ'
-              : active?.thisMonth !== null
-                ? formatVND(currVal)
-                : `Dự phóng • Tháng trước: ${formatVND(prevVal, { compact: true })}`}
+            {active?.thisCycle !== null ? (
+              <MoneyDisplay amount={currVal} />
+            ) : (
+              <span className="text-sm text-text-sub">
+                Kỳ trước: <MoneyDisplay amount={prevVal} compact />
+              </span>
+            )}
           </p>
         </div>
 
-        {active?.thisMonth !== null && (
+        {active?.thisCycle !== null && (
           <span
             className={cn(
-              'rounded-full px-2.5 py-1 text-[10px] font-extrabold tabular-money border',
+              'rounded-full px-2.5 py-1 text-[11px] font-extrabold tabular-money border',
               diff <= 0
-                ? 'bg-emerald-500/12 border-emerald-500/30 text-emerald-500'
-                : 'bg-rose-500/12 border-rose-500/30 text-rose-500'
+                ? 'bg-emerald-500/12 border-emerald-500/30 text-tone-emerald'
+                : 'bg-rose-500/12 border-rose-500/30 text-tone-rose'
             )}
           >
-            {privacyMode
-              ? '•••'
-              : diff <= 0
-                ? `Ít hơn tháng trước ${formatVND(Math.abs(diff), { compact: true })}`
-                : `Cao hơn tháng trước ${formatVND(diff, { compact: true })}`}
+            {diff <= 0
+              ? `Ít hơn ${formatMoney(Math.abs(diff), { compact: true })}`
+              : `Nhiều hơn ${formatMoney(diff, { compact: true })}`}
           </span>
         )}
       </div>
 
-      {/* Vùng chạm trượt Touch Scrubbing */}
+      {/* Lớp Touch Scrubbing chuẩn Pointer-Capture góc ngang */}
       <div
-        className="h-[195px] w-full select-none touch-pan-y"
-        onMouseLeave={() => setScrubPoint(null)}
-        onTouchEnd={() => setScrubPoint(null)}
+        ref={containerRef}
+        style={{ touchAction: 'pan-y' }}
+        className="relative h-[195px] w-full select-none"
+        onPointerDown={(e) => {
+          pointerStartRef.current = {
+            x: e.clientX,
+            y: e.clientY,
+            locked: false,
+          };
+          updateIndexFromClientX(e.clientX);
+        }}
+        onPointerMove={(e) => {
+          const st = pointerStartRef.current;
+          if (!st) {
+            if (e.pointerType === 'mouse') updateIndexFromClientX(e.clientX);
+            return;
+          }
+          const dx = Math.abs(e.clientX - st.x);
+          const dy = Math.abs(e.clientY - st.y);
+          if (!st.locked && dx > 8 && dx > 1.5 * dy) {
+            st.locked = true;
+            e.currentTarget.setPointerCapture(e.pointerId);
+          }
+          if (st.locked || e.pointerType === 'mouse') {
+            updateIndexFromClientX(e.clientX);
+          }
+        }}
+        onPointerUp={(e) => {
+          if (pointerStartRef.current?.locked) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+          pointerStartRef.current = null;
+          setScrubIndex(null);
+        }}
+        onPointerCancel={() => {
+          pointerStartRef.current = null;
+          setScrubIndex(null);
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === 'mouse') setScrubIndex(null);
+        }}
       >
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={data}
-            margin={{ top: 8, right: 6, left: -20, bottom: 0 }}
-            onMouseMove={(state) => {
-              const payload = state?.activePayload?.[0]?.payload as
-                | BurnRatePoint
-                | undefined;
-              if (payload) setScrubPoint(payload);
-            }}
+            margin={{ top: 10, right: 8, left: -18, bottom: 0 }}
           >
             <defs>
-              <linearGradient id="burnFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#10B981" stopOpacity={0.38} />
+              <linearGradient id="burnFillV2" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#10B981" stopOpacity={0.35} />
                 <stop offset="100%" stopColor="#10B981" stopOpacity={0.0} />
               </linearGradient>
             </defs>
 
             <XAxis
-              dataKey="day"
+              dataKey="label"
               tickLine={false}
               axisLine={false}
-              tick={{ fontSize: 10, fill: '#71717A' }}
-              interval={4}
+              tick={{ fontSize: 11, fill: '#71717A' }}
+              interval={5}
             />
             <YAxis
               tickLine={false}
               axisLine={false}
-              tick={{ fontSize: 10, fill: '#71717A' }}
+              tick={{ fontSize: 11, fill: '#71717A' }}
               tickFormatter={(val: number) =>
-                privacyMode ? '•••' : formatVND(val, { compact: true })
+                formatMoney(val, { compact: true })
               }
             />
 
-            <Tooltip
-              cursor={{
-                stroke: '#10B981',
-                strokeWidth: 1.5,
-                strokeDasharray: '3 3',
-              }}
-              content={() => null}
-            />
+            {!excludeFixed && monthlyBudget > 0 && (
+              <ReferenceLine
+                y={monthlyBudget}
+                stroke="#F43F5E"
+                strokeDasharray="4 4"
+                strokeOpacity={0.75}
+                ifOverflow="extendDomain"
+              />
+            )}
 
-            <ReferenceLine
-              y={monthlyBudget}
-              stroke="#F43F5E"
-              strokeDasharray="4 4"
-              strokeOpacity={0.65}
-            />
+            {scrubIndex !== null && data[scrubIndex] && (
+              <ReferenceLine
+                x={data[scrubIndex].label}
+                stroke="#10B981"
+                strokeWidth={1.5}
+                strokeDasharray="3 3"
+              />
+            )}
 
-            {/* Đường nét đứt mờ: Tháng trước */}
             <Area
               type="monotone"
-              dataKey="prevMonth"
+              dataKey="prevCycle"
               stroke="#71717A"
               strokeWidth={1.75}
               strokeDasharray="4 4"
@@ -141,41 +198,31 @@ export function CumulativeBurnChart({
               isAnimationActive={false}
             />
 
-            {/* Đường liền nét phát sáng: Tháng này */}
             <Area
               type="monotone"
-              dataKey="thisMonth"
+              dataKey="thisCycle"
               stroke="#10B981"
               strokeWidth={3}
-              fill="url(#burnFill)"
+              fill="url(#burnFillV2)"
               connectNulls={false}
-              activeDot={{
-                r: 5,
-                fill: '#10B981',
-                stroke: '#FFFFFF',
-                strokeWidth: 2,
-              }}
+              isAnimationActive={false}
             />
           </AreaChart>
         </ResponsiveContainer>
       </div>
 
-      <div className="flex items-center justify-between text-[10px] text-text-dim pt-1 border-t border-subtle-border">
+      <div className="flex items-center justify-between text-[11px] text-text-dim pt-1 border-t border-subtle-border">
         <div className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-1 rounded-full bg-emerald-500" />
-            Tháng này
+            Kỳ này
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-0.5 border-t border-dashed border-zinc-400" />
-            Tháng trước
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-0.5 border-t border-dashed border-rose-500" />
-            Trần ngân sách
+            Kỳ trước
           </span>
         </div>
-        <span>Rê ngón tay để soi từng ngày</span>
+        <span>Trượt ngang để soi ngày</span>
       </div>
     </Card>
   );

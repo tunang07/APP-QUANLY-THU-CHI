@@ -1,15 +1,14 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import {
-  ArrowCounterClockwise,
+  Bug,
+  CalendarBlank,
   Camera,
   Database,
   DeviceMobileCamera,
-  DownloadSimple,
-  FileCsv,
+  Flask,
   PlayCircle,
   ShieldCheck,
-  Sparkle,
-  UploadSimple,
+  Trash,
 } from '@phosphor-icons/react';
 import confetti from 'canvas-confetti';
 import { format } from 'date-fns';
@@ -17,274 +16,328 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
-import { db } from '@/db';
-import {
-  clearAllTransactionsAndReset,
-  seedStudentDemoData,
-} from '@/db/seed';
+import { resolveActiveCycleFromSettings } from '@/domain/finance/cycleAnalytics';
 import { DebtSplitSection } from '@/features/student-tools/DebtSplitSection';
 import { RecurringBillsSection } from '@/features/student-tools/RecurringBillsSection';
 import { SavingsJarsSection } from '@/features/student-tools/SavingsJarsSection';
-import type { useFinanceSummary } from '@/hooks/useFinanceSummary';
-import {
-  exportDatabaseBackupJson,
-  exportTransactionsCsvUtf8Bom,
-  importDatabaseBackupJson,
-} from '@/lib/backup/dataTransfer';
+import type { CycleViewModel } from '@/hooks/useCycleViewModel';
+import { clearCrashLogs, readCrashLogs } from '@/lib/logging/crashLogger';
+import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
 
-type SummaryData = NonNullable<ReturnType<typeof useFinanceSummary>>;
-
 interface HubTabProps {
-  data: SummaryData;
+  vm: CycleViewModel;
 }
 
-export function HubTab({ data }: HubTabProps) {
+export function HubTab({ vm }: HubTabProps) {
   const [busy, setBusy] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [confirmExitDemo, setConfirmExitDemo] = useState(false);
+  const [showCrashLogs, setShowCrashLogs] = useState(false);
 
   const {
-    selectedMonth,
     isStoragePersisted,
+    storageUsageBytes,
     setWrappedModalOpen,
     setAiSheetOpen,
     setSecuritySheetOpen,
     setShortcutGuideOpen,
+    setBackupImportOpen,
+    setSelectedCycle,
   } = useUIStore();
 
-  const {
-    settings,
-    wallets,
-    categories,
-    savingsGoals,
-    debts,
-    recurringBills,
-    totalTransactionCount,
-  } = data;
+  const updateSettings = useLedgerStore((s) => s.updateSettings);
+  const switchTenant = useLedgerStore((s) => s.switchTenant);
+  const rebuildDemoAndSwitch = useLedgerStore((s) => s.rebuildDemoAndSwitch);
+  const exitAndDeleteDemo = useLedgerStore((s) => s.exitAndDeleteDemo);
 
-  const privacy = settings.privacyMode;
+  const { tenant, settings, allActiveEntries, derived } = vm;
+  const crashLogs = showCrashLogs ? readCrashLogs() : [];
 
-  const handleSeed = async () => {
+  const handleOpenDemo = async () => {
     setBusy(true);
     try {
-      const res = await seedStudentDemoData();
-      confetti({ particleCount: 65, spread: 60, origin: { y: 0.75 } });
+      const res = await rebuildDemoAndSwitch();
+      confetti({ particleCount: 60, spread: 60, origin: { y: 0.75 } });
       toast.success(
-        `Đã nạp mới ${res.transactionCount} giao dịch mẫu Sinh viên 2 tháng!`
+        `Đã chuyển sang Sandbox Minh họa (${res.entryCount} bút toán) — Dữ liệu thật an toàn 100%!`
       );
     } finally {
       setBusy(false);
     }
   };
 
-  const handleResetClean = async () => {
+  const handleDeleteDemo = async () => {
     setBusy(true);
     try {
-      await clearAllTransactionsAndReset();
-      toast.success('Đã làm sạch dữ liệu mẫu — Sẵn sàng ghi chép thực tế!');
+      await exitAndDeleteDemo();
+      setConfirmExitDemo(false);
+      toast.success('Đã xóa sạch vibevidb_demo và quay về Sổ thật (vibevidb_prod)!');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setBusy(true);
-    try {
-      const res = await importDatabaseBackupJson(file);
-      toast.success(
-        `Khôi phục thành công ${res.txCount} giao dịch & ${res.walletCount} ví!`
-      );
-    } catch {
-      toast.error('File sao lưu JSON không hợp lệ hoặc bị hỏng');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleExportCsv = async () => {
-    const count = await exportTransactionsCsvUtf8Bom();
-    toast.success(`Đã xuất ${count} giao dịch ra Excel (.CSV chuẩn UTF-8)!`);
-  };
+  const usageKb =
+    storageUsageBytes !== null
+      ? `${(storageUsageBytes / 1024).toFixed(1)} KB`
+      : 'Rất nhẹ';
 
   return (
     <div className="px-4 space-y-4 pb-safe-dock">
-      {/* 1. BENTO 4 SIÊU TIỆN ÍCH NHANH */}
+      {/* 1. BENTO 4 TIỆN ÍCH CHUYÊN SÂU */}
       <div className="grid grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={() => setWrappedModalOpen(true)}
-          className="p-3.5 rounded-[22px] bg-gradient-to-br from-indigo-600/25 via-card-bg to-emerald-500/15 border border-indigo-500/30 text-left space-y-1.5 active:scale-[0.98] transition cursor-pointer"
+          className="p-3.5 rounded-[22px] bg-gradient-to-br from-indigo-600/20 via-card-bg to-emerald-500/12 border border-indigo-500/30 text-left space-y-1 active:scale-[0.98] transition cursor-pointer"
         >
-          <PlayCircle size={22} weight="fill" className="text-indigo-400" />
+          <PlayCircle size={22} weight="fill" className="text-tone-indigo" />
           <p className="text-xs font-extrabold text-text-main">
             Finance Wrapped
           </p>
-          <p className="text-[10px] text-text-sub">
-            Story 5 slide tổng kết tháng
-          </p>
+          <p className="text-[11px] text-text-sub">Story 5 slide + Share PNG</p>
         </button>
 
         <button
           type="button"
           onClick={() => setAiSheetOpen(true)}
-          className="p-3.5 rounded-[22px] bg-gradient-to-br from-emerald-600/20 via-card-bg to-teal-500/10 border border-emerald-500/30 text-left space-y-1.5 active:scale-[0.98] transition cursor-pointer"
+          className="p-3.5 rounded-[22px] bg-gradient-to-br from-emerald-600/20 via-card-bg to-teal-500/10 border border-emerald-500/30 text-left space-y-1 active:scale-[0.98] transition cursor-pointer"
         >
-          <Camera size={22} weight="duotone" className="text-emerald-400" />
+          <Camera size={22} weight="duotone" className="text-tone-emerald" />
           <p className="text-xs font-extrabold text-text-main">
-            Quét Bill &amp; Roast AI
+            AI Text-to-Query
           </p>
-          <p className="text-[10px] text-text-sub">
-            BYOK Gemini Flash $0
-          </p>
+          <p className="text-[11px] text-text-sub">Quét bill &amp; Hỏi số liệu</p>
         </button>
 
         <button
           type="button"
           onClick={() => setSecuritySheetOpen(true)}
-          className="p-3.5 rounded-[22px] bg-card-bg border border-subtle-border text-left space-y-1.5 active:scale-[0.98] transition cursor-pointer"
+          className="p-3.5 rounded-[22px] bg-card-bg border border-subtle-border text-left space-y-1 active:scale-[0.98] transition cursor-pointer"
         >
-          <ShieldCheck size={22} weight="duotone" className="text-amber-400" />
+          <ShieldCheck size={22} weight="duotone" className="text-tone-amber" />
           <p className="text-xs font-extrabold text-text-main">
-            Khóa PIN &amp; Face ID
+            PIN &amp; Tự khóa nền
           </p>
-          <p className="text-[10px] text-text-sub">
-            {settings.pinHash ? 'Đang bật khóa bảo vệ' : 'Thiết lập mật mã 4 số'}
+          <p className="text-[11px] text-text-sub">
+            {settings.pinHash ? 'Đang bật chắn nhìn trộm' : 'Chưa thiết lập'}
           </p>
         </button>
 
         <button
           type="button"
           onClick={() => setShortcutGuideOpen(true)}
-          className="p-3.5 rounded-[22px] bg-card-bg border border-subtle-border text-left space-y-1.5 active:scale-[0.98] transition cursor-pointer"
+          className="p-3.5 rounded-[22px] bg-card-bg border border-subtle-border text-left space-y-1 active:scale-[0.98] transition cursor-pointer"
         >
-          <DeviceMobileCamera size={22} weight="duotone" className="text-sky-400" />
+          <DeviceMobileCamera size={22} weight="duotone" className="text-sky-500" />
           <p className="text-xs font-extrabold text-text-main">
-            Gõ mặt lưng iPhone
+            Back Tap &amp; SMS
           </p>
-          <p className="text-[10px] text-text-sub">
-            Mở ghi nhanh trong 0.5s
-          </p>
+          <p className="text-[11px] text-text-sub">Clipboard [VIBEVÍ] chuẩn iOS</p>
         </button>
       </div>
 
-      {/* 2. HŨ MỤC TIÊU TIẾT KIỆM (LIQUID PROGRESS) */}
-      <SavingsJarsSection goals={savingsGoals} privacyMode={privacy} />
+      {/* 2. HŨ TÍCH LŨY PHONG BÌ (SINKING FUNDS) */}
+      <SavingsJarsSection vm={vm} />
 
-      {/* 3. SỔ NỢ CHIA TIỀN NHÓM & THẺ ĐÒI NỢ VIETQR */}
-      <DebtSplitSection
-        debts={debts}
-        wallets={wallets}
-        settings={settings}
-        privacyMode={privacy}
-      />
+      {/* 3. SỔ NỢ KÉP & VIETQR */}
+      <DebtSplitSection vm={vm} />
 
-      {/* 4. QUẢN LÝ HÓA ĐƠN ĐỊNH KỲ */}
-      <RecurringBillsSection
-        bills={recurringBills}
-        wallets={wallets}
-        categories={categories}
-        monthKey={selectedMonth}
-        privacyMode={privacy}
-      />
+      {/* 4. HÓA ĐƠN CỐ ĐỊNH ĐỊNH KỲ */}
+      <RecurringBillsSection vm={vm} />
 
-      {/* 5. SAO LƯU & KHÔI PHỤC 1 CHẠM ($0 VĨNH VIỄN) */}
+      {/* 5. CHU KỲ NGÂN SÁCH LINH HOẠT (NGÀY LƯƠNG / CHU CẤP — TRỊ P1-4!) */}
       <Card className="p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Database size={19} weight="duotone" className="text-emerald-500" />
-            <div>
-              <h2 className="text-sm font-bold text-text-main">
-                Sao lưu iCloud &amp; Xuất Excel
-              </h2>
-              <p className="text-[11px] text-text-dim">
-                {settings.lastBackupAt
-                  ? `Sao lưu gần nhất: ${format(settings.lastBackupAt, 'dd/MM HH:mm')}`
-                  : isStoragePersisted
-                    ? 'Bộ nhớ trình duyệt đã khóa an toàn'
-                    : 'Chủ quyền dữ liệu 100% trên thiết bị'}
-              </p>
-            </div>
+        <div className="flex items-center gap-2">
+          <CalendarBlank size={19} weight="duotone" className="text-tone-indigo" />
+          <div>
+            <h2 className="text-sm font-bold text-text-main">
+              Chu kỳ Lương &amp; Ngân sách linh hoạt
+            </h2>
+            <p className="text-[11px] text-text-dim">
+              Chọn ngày nhận lương / chu cấp thay vì ép cố định mùng 1
+            </p>
           </div>
         </div>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="application/json,.json"
-          onChange={handleImportJson}
-          className="hidden"
-        />
-
-        <div className="grid grid-cols-2 gap-2">
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => void exportDatabaseBackupJson()}
-          >
-            <DownloadSimple size={15} weight="bold" />
-            Sao lưu .JSON
-          </Button>
-
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={busy}
-          >
-            <UploadSimple size={15} weight="bold" />
-            Khôi phục .JSON
-          </Button>
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-elevated-bg">
+          {(
+            [
+              { id: 'fixed_day', label: 'Ngày chốt cố định' },
+              { id: 'payday_event', label: 'Theo ngày nhận Lương' },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => void updateSettings({ budgetCycleMode: m.id })}
+              className={cn(
+                'min-h-[36px] rounded-xl text-xs font-bold cursor-pointer',
+                settings.budgetCycleMode === m.id
+                  ? 'bg-indigo-500 text-white'
+                  : 'text-text-sub'
+              )}
+            >
+              {m.label}
+            </button>
+          ))}
         </div>
 
-        <Button
-          size="sm"
-          variant="secondary"
-          className="w-full"
-          onClick={() => void handleExportCsv()}
-        >
-          <FileCsv size={16} weight="duotone" className="text-emerald-500" />
-          Xuất báo cáo Excel (.CSV chuẩn tiếng Việt UTF-8 BOM)
-        </Button>
+        <div className="flex items-center justify-between gap-3">
+          <label className="text-xs font-bold text-text-sub">
+            Ngày bắt đầu chu kỳ (1–28):
+          </label>
+          <select
+            value={settings.cycleAnchorDay}
+            onChange={(e) => {
+              const day = Number(e.target.value);
+              void updateSettings({ cycleAnchorDay: day });
+              setSelectedCycle(resolveActiveCycleFromSettings(day));
+              toast.success(`Đã đổi chu kỳ bắt đầu từ ngày ${day} hằng tháng!`);
+            }}
+            className="min-h-[40px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-sm font-bold tabular-money text-text-main"
+          >
+            {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
+              <option key={d} value={d}>
+                Ngày {d}
+              </option>
+            ))}
+          </select>
+        </div>
       </Card>
 
-      {/* 6. GIAO DIỆN OLED & DỮ LIỆU MẪU */}
+      {/* 6. SAO LƯU NGUYÊN TỬ, MULTI-TENANT SANDBOX & SỨC KHỎE HỆ THỐNG */}
       <Card className="p-4 space-y-3.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Database size={19} weight="duotone" className="text-tone-emerald" />
+            <div>
+              <h2 className="text-sm font-bold text-text-main">
+                Dữ liệu, Sao lưu &amp; Chế độ Minh họa
+              </h2>
+              <p className="text-[11px] text-text-dim">
+                {tenant === 'prod' ? 'Đang mở: Sổ thật (vibevidb_prod)' : 'Đang mở: Sandbox (vibevidb_demo)'} •{' '}
+                {allActiveEntries.length} bút toán ({usageKb})
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full bg-emerald-500/12 border border-emerald-500/25 px-2.5 py-0.5 text-[11px] font-bold text-tone-emerald">
+            {isStoragePersisted ? 'Khóa Storage' : 'Local DB'}
+          </span>
+        </div>
+
+        <div className="text-[11px] text-text-sub flex items-center justify-between rounded-xl bg-elevated-bg px-3 py-2 border border-subtle-border">
+          <span>Kiểm chứng Sổ cái Kép (Σ Postings):</span>
+          <strong
+            className={
+              derived.accountingBalanceCheck === 0
+                ? 'text-tone-emerald'
+                : 'text-tone-rose'
+            }
+          >
+            {derived.accountingBalanceCheck === 0
+              ? '0đ (Cân bằng 100% ✓)'
+              : `Lệch ${derived.accountingBalanceCheck}đ`}
+          </strong>
+        </div>
+
+        <Button className="w-full" onClick={() => setBackupImportOpen(true)}>
+          <ShieldCheck size={17} weight="bold" />
+          Mở Trung tâm Sao lưu / Khôi phục &amp; Excel CSV
+        </Button>
+
+        {settings.lastBackupAt && (
+          <p className="text-[11px] text-text-dim text-center">
+            Sao lưu gần nhất: {format(settings.lastBackupAt, 'dd/MM/yyyy HH:mm')}
+          </p>
+        )}
+
+        {/* Chuyển đổi Multi-Tenant an toàn (ZERO clear trên DB thật!) */}
+        <div className="pt-2 border-t border-subtle-border space-y-2">
+          <p className="text-xs font-bold text-text-main flex items-center gap-1.5">
+            <Flask size={15} weight="duotone" className="text-tone-amber" />
+            Sandbox Minh họa độc lập (Tách DB 100%)
+          </p>
+
+          {tenant === 'prod' ? (
+            <Button
+              variant="secondary"
+              className="w-full"
+              disabled={busy}
+              onClick={() => void handleOpenDemo()}
+            >
+              🧪 Chuyển sang Sandbox Minh họa (Không đụng sổ thật)
+            </Button>
+          ) : (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  size="sm"
+                  onClick={() => void switchTenant('prod')}
+                >
+                  Quay về Sổ thật
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => setConfirmExitDemo(true)}
+                >
+                  <Trash size={14} />
+                  Xóa DB Demo
+                </Button>
+              </div>
+              {confirmExitDemo && (
+                <div className="rounded-xl bg-rose-500/10 border border-rose-500/35 p-3 space-y-2 text-xs">
+                  <p className="font-bold text-tone-rose">
+                    Xác nhận xóa database minh họa `vibevidb_demo`? (Sổ thật `vibevidb_prod` vẫn còn nguyên 100%!)
+                  </p>
+                  <div className="flex gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setConfirmExitDemo(false)}
+                    >
+                      Hủy
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => void handleDeleteDemo()}
+                    >
+                      Xác nhận xóa Demo
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {/* 7. GIAO DIỆN & NHẬT KÝ CRASH LOGGER */}
+      <Card className="p-4 space-y-3">
         <h2 className="text-sm font-bold text-text-main">
-          Chế độ hiển thị iPhone 13 &amp; Dữ liệu mẫu
+          Giao diện iPhone 13 &amp; Chẩn đoán
         </h2>
 
         <div className="grid grid-cols-3 gap-2">
-          {(['dark', 'light', 'system'] as const).map((mode) => {
-            const active = settings.theme === mode;
-            const label =
-              mode === 'dark'
-                ? 'OLED Đen'
-                : mode === 'light'
-                  ? 'Sáng'
-                  : 'Theo iOS';
-            return (
-              <button
-                key={mode}
-                type="button"
-                onClick={() =>
-                  void db.settings.update('default', { theme: mode })
-                }
-                className={cn(
-                  'min-h-[40px] rounded-xl text-xs font-bold border transition cursor-pointer',
-                  active
-                    ? 'bg-emerald-500/15 border-emerald-500 text-emerald-500'
-                    : 'bg-elevated-bg border-subtle-border text-text-sub'
-                )}
-              >
-                {label}
-              </button>
-            );
-          })}
+          {(['dark', 'light', 'system'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => void updateSettings({ theme: mode })}
+              className={cn(
+                'min-h-[40px] rounded-xl text-xs font-bold border transition cursor-pointer',
+                settings.theme === mode
+                  ? 'bg-emerald-500/15 border-emerald-500 text-tone-emerald'
+                  : 'bg-elevated-bg border-subtle-border text-text-sub'
+              )}
+            >
+              {mode === 'dark' ? 'OLED Đen' : mode === 'light' ? 'Sáng' : 'Theo iOS'}
+            </button>
+          ))}
         </div>
 
         <div className="flex items-center justify-between">
@@ -293,30 +346,63 @@ export function HubTab({ data }: HubTabProps) {
               Chế độ Ẩn số tiền (Privacy Blur)
             </p>
             <p className="text-[11px] text-text-sub">
-              Che mọi con số thành •••.•••đ nơi đông người
+              Khóa toàn bộ con số trên mọi màn hình &amp; thẻ chia sẻ
             </p>
           </div>
           <Switch
             checked={settings.privacyMode}
             onCheckedChange={(checked) =>
-              void db.settings.update('default', { privacyMode: checked })
+              void updateSettings({ privacyMode: checked })
             }
           />
         </div>
 
-        <div className="pt-2 border-t border-subtle-border grid grid-cols-1 gap-2">
-          <Button variant="primary" onClick={handleSeed} disabled={busy}>
-            <Sparkle size={16} weight="fill" />
-            Nạp dữ liệu mẫu Sinh viên 2 tháng
-          </Button>
+        <button
+          type="button"
+          onClick={() => setShowCrashLogs((v) => !v)}
+          className="w-full pt-2 border-t border-subtle-border flex items-center justify-between text-xs font-semibold text-text-sub cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <Bug size={15} />
+            Nhật ký sự cố trên thiết bị (Ring-Buffer)
+          </span>
+          <span>{showCrashLogs ? 'Ẩn' : 'Xem'}</span>
+        </button>
 
-          {totalTransactionCount > 0 && (
-            <Button variant="danger" onClick={handleResetClean} disabled={busy}>
-              <ArrowCounterClockwise size={16} weight="bold" />
-              Xóa sạch dữ liệu mẫu để dùng thật từ 0đ
-            </Button>
-          )}
-        </div>
+        {showCrashLogs && (
+          <div className="space-y-2 text-[11px]">
+            {crashLogs.length === 0 ? (
+              <p className="text-tone-emerald font-semibold">
+                Không có lỗi runtime nào được ghi nhận ✓
+              </p>
+            ) : (
+              <>
+                <div className="max-h-36 overflow-y-auto space-y-1.5 font-mono">
+                  {crashLogs.slice(0, 10).map((log, i) => (
+                    <div
+                      key={i}
+                      className="p-2 rounded-lg bg-elevated-bg border border-subtle-border"
+                    >
+                      <p className="text-tone-amber font-bold">{log.source}</p>
+                      <p className="text-text-main break-words">{log.message}</p>
+                    </div>
+                  ))}
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    clearCrashLogs();
+                    setShowCrashLogs(false);
+                    toast.success('Đã xóa nhật ký sự cố');
+                  }}
+                >
+                  Xóa nhật ký lỗi
+                </Button>
+              </>
+            )}
+          </div>
+        )}
       </Card>
     </div>
   );

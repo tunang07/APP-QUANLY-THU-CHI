@@ -5,13 +5,7 @@
 @theme {
   --font-sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
 
-  /* Brand & Fintech Semantic Accents */
-  --color-income: #10B981;
-  --color-expense: #F43F5E;
-  --color-savings: #6366F1;
-  --color-warning: #F59E0B;
-
-  /* Dynamic Surface Tokens */
+  /* Dynamic Surface & Semantic WCAG AA Contrast Tokens */
   --color-app-bg: var(--bg-app);
   --color-card-bg: var(--bg-card);
   --color-elevated-bg: var(--bg-elevated);
@@ -19,19 +13,31 @@
   --color-text-main: var(--text-primary);
   --color-text-sub: var(--text-secondary);
   --color-text-dim: var(--text-muted);
+
+  --color-tone-emerald: var(--tone-emerald);
+  --color-tone-rose: var(--tone-rose);
+  --color-tone-amber: var(--tone-amber);
+  --color-tone-indigo: var(--tone-indigo);
 }
 
 :root {
-  /* Crisp Apple Light Mode (#F2F2F7 + Pure White Cards) */
+  /* Crisp Apple Light Mode (#F2F2F7 + Pure White Cards, tương phản WCAG AA >= 4.5:1) */
   --bg-app: #F2F2F7;
   --bg-card: #FFFFFF;
-  --bg-elevated: #F8FAFC;
-  --border-subtle: rgba(15, 23, 42, 0.07);
+  --bg-elevated: #F1F5F9;
+  --border-subtle: rgba(15, 23, 42, 0.1);
   --text-primary: #09090B;
-  --text-secondary: #52525B;
-  --text-muted: #94A3B8;
-  --glass-bg: rgba(255, 255, 255, 0.78);
-  --glass-border: rgba(15, 23, 42, 0.08);
+  --text-secondary: #3F3F46;
+  --text-muted: #52525B;
+  --glass-bg: rgba(255, 255, 255, 0.84);
+  --glass-border: rgba(15, 23, 42, 0.1);
+
+  /* Màu nhấn tương phản cao cho Light Mode (không dùng -400 bị nhạt) */
+  --tone-emerald: #047857;
+  --tone-rose: #BE123C;
+  --tone-amber: #B45309;
+  --tone-indigo: #4338CA;
+
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   color-scheme: light;
@@ -42,12 +48,18 @@
   --bg-app: #000000;
   --bg-card: #111216;
   --bg-elevated: #181A20;
-  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-subtle: rgba(255, 255, 255, 0.09);
   --text-primary: #FAFAFA;
-  --text-secondary: #A1A1AA;
-  --text-muted: #71717A;
-  --glass-bg: rgba(17, 18, 22, 0.76);
-  --glass-border: rgba(255, 255, 255, 0.1);
+  --text-secondary: #B4B4BE;
+  --text-muted: #9494A3;
+  --glass-bg: rgba(17, 18, 22, 0.8);
+  --glass-border: rgba(255, 255, 255, 0.11);
+
+  --tone-emerald: #34D399;
+  --tone-rose: #FB7185;
+  --tone-amber: #FBBF24;
+  --tone-indigo: #818CF8;
+
   color-scheme: dark;
 }
 
@@ -71,14 +83,13 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* BẮT BUỘC: Ngăn Safari iOS 17/18 tự zoom màn hình khi focus vào ô nhập liệu */
+  /* Chống Safari iOS tự zoom khi focus vào ô nhập liệu — thiết kế tự nhiên cỡ 16px */
   input,
   textarea,
   select {
-    font-size: 16px !important;
+    font-size: 16px;
   }
 
-  /* Loại bỏ độ trễ chạm 300ms cho các nút máy tính & điều hướng */
   button,
   a,
   [role="button"] {
@@ -88,13 +99,11 @@
   }
 }
 
-/* Mọi con số tiền tệ dùng tabular-nums để thẳng cột tuyệt đối khi chạy animation */
 .tabular-money {
   font-variant-numeric: tabular-nums lining-nums;
   font-feature-settings: "tnum" 1, "lnum" 1;
 }
 
-/* Hiệu ứng kính mờ chuẩn iOS 18 */
 .ios-glass {
   background: var(--glass-bg);
   backdrop-filter: blur(28px) saturate(180%);
@@ -102,12 +111,6 @@
   border-color: var(--glass-border);
 }
 
-/* Bo góc chuẩn iOS Squircle */
-.ios-squircle {
-  border-radius: 22px;
-}
-
-/* Ẩn thanh cuộn nhưng vẫn cho phép vuốt mượt trên WebKit */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -116,7 +119,6 @@
   scrollbar-width: none;
 }
 
-/* Vùng đệm dưới cùng né Floating Dock + Home Indicator iPhone 13 */
 .pb-safe-dock {
-  padding-bottom: calc(var(--safe-bottom) + 96px);
+  padding-bottom: calc(var(--safe-bottom) + 104px);
 }
