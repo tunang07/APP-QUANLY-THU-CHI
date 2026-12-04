@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+
+  /* Brand & Fintech Semantic Accents */
+  --color-income: #10B981;
+  --color-expense: #F43F5E;
+  --color-savings: #6366F1;
+  --color-warning: #F59E0B;
+
+  /* Dynamic Surface Tokens */
+  --color-app-bg: var(--bg-app);
+  --color-card-bg: var(--bg-card);
+  --color-elevated-bg: var(--bg-elevated);
+  --color-subtle-border: var(--border-subtle);
+  --color-text-main: var(--text-primary);
+  --color-text-sub: var(--text-secondary);
+  --color-text-dim: var(--text-muted);
+}
+
+:root {
+  /* Crisp Apple Light Mode (#F2F2F7 + Pure White Cards) */
+  --bg-app: #F2F2F7;
+  --bg-card: #FFFFFF;
+  --bg-elevated: #F8FAFC;
+  --border-subtle: rgba(15, 23, 42, 0.07);
+  --text-primary: #09090B;
+  --text-secondary: #52525B;
+  --text-muted: #94A3B8;
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(15, 23, 42, 0.08);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  color-scheme: light;
+}
+
+.dark {
+  /* True OLED Dark Mode (#000000 tắt hoàn toàn điểm ảnh đen iPhone 13) */
+  --bg-app: #000000;
+  --bg-card: #111216;
+  --bg-elevated: #181A20;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --text-primary: #FAFAFA;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --glass-bg: rgba(17, 18, 22, 0.76);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    min-height: 100dvh;
+    background-color: var(--bg-app);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    overscroll-behavior-y: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* BẮT BUỘC: Ngăn Safari iOS 17/18 tự zoom màn hình khi focus vào ô nhập liệu */
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
+  /* Loại bỏ độ trễ chạm 300ms cho các nút máy tính & điều hướng */
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+/* Mọi con số tiền tệ dùng tabular-nums để thẳng cột tuyệt đối khi chạy animation */
+.tabular-money {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
+/* Hiệu ứng kính mờ chuẩn iOS 18 */
+.ios-glass {
+  background: var(--glass-bg);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border-color: var(--glass-border);
+}
+
+/* Bo góc chuẩn iOS Squircle */
+.ios-squircle {
+  border-radius: 22px;
+}
+
+/* Ẩn thanh cuộn nhưng vẫn cho phép vuốt mượt trên WebKit */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Vùng đệm dưới cùng né Floating Dock + Home Indicator iPhone 13 */
+.pb-safe-dock {
+  padding-bottom: calc(var(--safe-bottom) + 96px);
+}
