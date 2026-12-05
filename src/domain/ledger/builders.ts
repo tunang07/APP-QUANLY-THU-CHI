@@ -4,15 +4,20 @@ import {
   SYSTEM_EQUITY_OPENING_ID,
   type CashflowBehavior,
   type LedgerEntry,
+  type PaydayAllocationRule,
   type Posting,
 } from './types';
 import { uuidv7 } from './uuidv7';
 
 function mkPosting(accountId: string, amount: number): Posting {
+  const rounded = Math.round(amount);
+  if (!Number.isSafeInteger(rounded) || rounded === 0) {
+    throw new Error(`Số tiền posting không hợp lệ (${amount})`);
+  }
   return {
     id: uuidv7(),
     accountId,
-    amount: Math.round(amount),
+    amount: rounded,
   };
 }
 
@@ -22,6 +27,26 @@ function normalizePositiveInt(amount: number): number {
     throw new Error('Số tiền phải là số nguyên dương VND (> 0)');
   }
   return val;
+}
+
+/**
+ * Quy đổi danh sách quy tắc phân bổ lương (cố định VND hoặc %) sang số nguyên VND tuyệt đối,
+ * bảo đảm phần dư làm tròn tự động dồn về ví chính (Remainder Allocation -> Σ postings ≡ 0).
+ */
+export function resolvePaydayRuleAmounts(
+  totalSalary: number,
+  rules: PaydayAllocationRule[]
+): Array<{ targetAccountId: string; amount: number }> {
+  const salary = Math.max(0, Math.round(totalSalary));
+  return rules
+    .map((rule) => {
+      const amount =
+        rule.mode === 'percent'
+          ? Math.floor((salary * Math.max(0, rule.value)) / 100)
+          : Math.max(0, Math.round(rule.value));
+      return { targetAccountId: rule.targetAccountId, amount };
+    })
+    .filter((r) => r.amount > 0);
 }
 
 export function buildIncomeEntry(params: {
@@ -34,6 +59,7 @@ export function buildIncomeEntry(params: {
   budgetCycle: string;
   note: string;
   tags?: string[];
+  clientRequestId?: string;
 }): LedgerEntry {
   const amt = normalizePositiveInt(params.amount);
   const now = Date.now();
@@ -52,6 +78,7 @@ export function buildIncomeEntry(params: {
     metadata: {
       primaryWalletId: params.walletAccountId,
       primaryCategoryId: params.categoryAccountId,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,
@@ -72,6 +99,7 @@ export function buildExpenseEntry(params: {
   note: string;
   tags?: string[];
   recurringBillId?: string;
+  clientRequestId?: string;
 }): LedgerEntry {
   const amt = normalizePositiveInt(params.amount);
   const now = Date.now();
@@ -91,6 +119,7 @@ export function buildExpenseEntry(params: {
       primaryWalletId: params.walletAccountId,
       primaryCategoryId: params.categoryAccountId,
       recurringBillId: params.recurringBillId,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,
@@ -114,6 +143,7 @@ export function buildRefundEntry(params: {
   budgetCycle: string;
   note: string;
   tags?: string[];
+  clientRequestId?: string;
 }): LedgerEntry {
   const amt = normalizePositiveInt(params.amount);
   const now = Date.now();
@@ -132,6 +162,7 @@ export function buildRefundEntry(params: {
     metadata: {
       primaryWalletId: params.walletAccountId,
       primaryCategoryId: params.categoryAccountId,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,
@@ -153,12 +184,19 @@ export function buildTransferEntry(params: {
   budgetCycle: string;
   note: string;
   tags?: string[];
+  isEnvelopeTransfer?: boolean;
+  isCreditSettlement?: boolean;
+  clientRequestId?: string;
 }): LedgerEntry {
   if (params.fromAccountId === params.toAccountId) {
     throw new Error('Tài khoản nguồn và đích không được trùng nhau');
   }
   const amt = normalizePositiveInt(params.amount);
   const now = Date.now();
+  const autoEnvelope =
+    params.isEnvelopeTransfer ??
+    (params.fromAccountId.startsWith('env_') || params.toAccountId.startsWith('env_'));
+
   const entry: LedgerEntry = {
     id: params.id ?? uuidv7(params.occurredAt),
     kind: 'transfer',
@@ -172,6 +210,9 @@ export function buildTransferEntry(params: {
     ],
     metadata: {
       primaryWalletId: params.fromAccountId,
+      isEnvelopeTransfer: autoEnvelope || undefined,
+      isCreditSettlement: params.isCreditSettlement || undefined,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,
@@ -182,9 +223,35 @@ export function buildTransferEntry(params: {
 }
 
 /**
+ * Tất toán dư nợ Thẻ tín dụng / Ví Trả Sau từ tài khoản ngân hàng
+ */
+export function buildCreditSettlementEntry(params: {
+  id?: string;
+  amount: number;
+  sourceWalletAccountId: string;
+  creditWalletAccountId: string;
+  occurredAt: number;
+  budgetCycle: string;
+  note: string;
+  clientRequestId?: string;
+}): LedgerEntry {
+  return buildTransferEntry({
+    id: params.id,
+    amount: params.amount,
+    fromAccountId: params.sourceWalletAccountId,
+    toAccountId: params.creditWalletAccountId,
+    occurredAt: params.occurredAt,
+    budgetCycle: params.budgetCycle,
+    note: params.note,
+    tags: ['#tattoanthe'],
+    isEnvelopeTransfer: false,
+    isCreditSettlement: true,
+    clientRequestId: params.clientRequestId,
+  });
+}
+
+/**
  * Ghi nợ 1-1 (Cho vay hoặc Đi vay)
- * - direction = 'lent': Ví giảm -amt, PhảiThu (receivable) tăng +amt
- * - direction = 'borrowed': Ví tăng +amt, PhảiTrả (payable) ghi -amt
  */
 export function buildDebtIssueEntry(params: {
   id?: string;
@@ -196,6 +263,7 @@ export function buildDebtIssueEntry(params: {
   occurredAt: number;
   budgetCycle: string;
   note: string;
+  clientRequestId?: string;
 }): LedgerEntry {
   const amt = normalizePositiveInt(params.amount);
   const now = Date.now();
@@ -220,6 +288,7 @@ export function buildDebtIssueEntry(params: {
     metadata: {
       counterpartyName: params.counterpartyName,
       primaryWalletId: params.walletAccountId,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,
@@ -246,6 +315,7 @@ export function buildSplitBillEntry(params: {
   occurredAt: number;
   budgetCycle: string;
   note: string;
+  clientRequestId?: string;
 }): LedgerEntry {
   const myAmt = Math.max(0, Math.round(params.myShare));
   const friendsTotal = params.friendShares.reduce(
@@ -281,6 +351,7 @@ export function buildSplitBillEntry(params: {
       debtGroupId: uuidv7(),
       primaryWalletId: params.walletAccountId,
       primaryCategoryId: params.categoryAccountId,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,
@@ -303,6 +374,7 @@ export function buildDebtSettleEntry(params: {
   occurredAt: number;
   budgetCycle: string;
   note: string;
+  clientRequestId?: string;
 }): LedgerEntry {
   const amt = normalizePositiveInt(params.amount);
   const now = Date.now();
@@ -327,6 +399,7 @@ export function buildDebtSettleEntry(params: {
     metadata: {
       counterpartyName: params.counterpartyName,
       primaryWalletId: params.walletAccountId,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,
@@ -347,6 +420,7 @@ export function buildAdjustmentEntry(params: {
   occurredAt: number;
   budgetCycle: string;
   note: string;
+  clientRequestId?: string;
 }): LedgerEntry {
   const delta = Math.round(params.deltaAmount);
   if (!Number.isSafeInteger(delta) || delta === 0) {
@@ -369,6 +443,7 @@ export function buildAdjustmentEntry(params: {
     ],
     metadata: {
       primaryWalletId: params.walletAccountId,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,
@@ -379,8 +454,7 @@ export function buildAdjustmentEntry(params: {
 }
 
 /**
- * Giao dịch Chi tiêu Tách Nhiều Danh Mục (Split Transaction UI):
- * VD: Đi siêu thị hết 450k -> 250k Ăn uống + 150k Mua sắm + 50k Sức khỏe trong ĐÚNG 1 LedgerEntry!
+ * Giao dịch Chi tiêu Tách Nhiều Danh Mục (Split Transaction UI)
  */
 export function buildMultiCategoryExpenseEntry(params: {
   id?: string;
@@ -391,16 +465,22 @@ export function buildMultiCategoryExpenseEntry(params: {
   budgetCycle: string;
   note: string;
   tags?: string[];
+  clientRequestId?: string;
 }): LedgerEntry {
-  const validSplits = params.splits
-    .map((s) => ({
-      categoryAccountId: s.categoryAccountId,
-      amount: normalizePositiveInt(s.amount),
-    }))
-    .filter((s) => s.amount > 0);
+  const mergedCats = new Map<string, number>();
+  for (const s of params.splits) {
+    const amt = normalizePositiveInt(s.amount);
+    mergedCats.set(
+      s.categoryAccountId,
+      (mergedCats.get(s.categoryAccountId) ?? 0) + amt
+    );
+  }
+  const validSplits = Array.from(mergedCats.entries()).map(
+    ([categoryAccountId, amount]) => ({ categoryAccountId, amount })
+  );
 
   if (validSplits.length < 2) {
-    throw new Error('Giao dịch tách nhiều danh mục cần ít nhất 2 dòng chi hợp lệ');
+    throw new Error('Giao dịch tách nhiều danh mục cần ít nhất 2 danh mục khác nhau > 0đ');
   }
 
   const totalAmount = validSplits.reduce((sum, s) => sum + s.amount, 0);
@@ -423,6 +503,7 @@ export function buildMultiCategoryExpenseEntry(params: {
       primaryWalletId: params.walletAccountId,
       primaryCategoryId: validSplits[0].categoryAccountId,
       isSplitExpense: true,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,
@@ -435,6 +516,7 @@ export function buildMultiCategoryExpenseEntry(params: {
 /**
  * Trình Phân bổ Lương 1 chạm (Payday Allocation Wizard):
  * Ghi nhận lương + phân bổ ngay sang Hũ tiết kiệm & Ví phụ trong ĐÚNG 1 LedgerEntry cân bằng!
+ * Toàn bộ phần dư làm tròn (remainder) dồn thẳng về ví chính -> Σ postings ≡ 0 tuyệt đối.
  */
 export function buildPaydayAllocationEntry(params: {
   id?: string;
@@ -446,6 +528,7 @@ export function buildPaydayAllocationEntry(params: {
   budgetCycle: string;
   note: string;
   tags?: string[];
+  clientRequestId?: string;
 }): LedgerEntry {
   const salary = normalizePositiveInt(params.totalSalary);
   const mergedTargets = new Map<string, number>();
@@ -496,6 +579,7 @@ export function buildPaydayAllocationEntry(params: {
       primaryWalletId: params.primaryWalletAccountId,
       primaryCategoryId: params.incomeCategoryAccountId,
       isPaydayAllocation: true,
+      clientRequestId: params.clientRequestId,
     },
     createdAt: now,
     updatedAt: now,

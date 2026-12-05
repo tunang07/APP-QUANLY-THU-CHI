@@ -18,6 +18,12 @@ export interface ProvenanceField<T> {
   source: FieldProvenance;
 }
 
+export interface SuggestedSplitItem {
+  note: string;
+  amount: number;
+  categoryAccountId?: string;
+}
+
 export interface ParsedNlpResult {
   kind: EntryKind;
   behavior: CashflowBehavior;
@@ -31,12 +37,10 @@ export interface ParsedNlpResult {
   occurredAt: number;
   confidence: 'high' | 'medium' | 'low';
   matchedByMemory?: boolean;
+  /** Gợi ý tách nhiều danh mục khi gặp câu liệt kê nhiều món (VD: "ăn trưa 45k, trà đá 5k") */
+  suggestedSplits?: SuggestedSplitItem[];
 }
 
-/**
- * Chuẩn hóa Unicode NFC (tránh lỗi tổ hợp dấu NFD của bộ gõ tiếng Việt iOS!)
- * và tạo bản bỏ dấu ASCII dùng cho track dự phòng (trọng số 0.6).
- */
 export function normalizeUnicodeNfc(str: string): string {
   return str.normalize('NFC');
 }
@@ -89,7 +93,7 @@ function markConsumed(consumed: boolean[], start: number, end: number): void {
 }
 
 /**
- * Từ khóa ngữ cảnh phủ định (Negative Context Window — trị P1-13):
+ * Từ khóa ngữ cảnh phủ định (Negative Context Window):
  * Số trần 2-3 chữ số đứng sát các từ này TUYỆT ĐỐI không được hiểu thành nghìn đồng!
  */
 const NEGATIVE_NUMBER_CONTEXT = new Set([
@@ -97,42 +101,131 @@ const NEGATIVE_NUMBER_CONTEXT = new Set([
   'ngay', 'ngày', 'thang', 'tháng', 'nam', 'năm', 'gio', 'giờ', 'phut', 'phút',
   'giay', 'giây', 'cai', 'cái', 'ly', 'coc', 'cốc', 'nguoi', 'người', 'dua', 'đứa',
   'buoi', 'buổi', 'suat', 'suất', 'cay', 'cây', 'km', 'gb', 'mb', 'tap', 'tập',
-  'ban', 'bàn', 'so', 'số', 'k67', 'k68', 'k69', 'k70', 'nha', 'nhà', 'ngo', 'ngõ',
+  'ban', 'bàn', 'so', 'số', 'nha', 'nhà', 'ngo', 'ngõ', 'lan', 'lần', 'quy', 'quý',
 ]);
 
-// Bí danh chung chung BỊ CẤM dùng để bắt ví (trị P1-12!)
+// Bí danh chung chung BỊ CẤM dùng để bắt ví
 const BANNED_GENERIC_WALLET_ALIASES = new Set([
   'ví', 'vi', 'tiền', 'tien', 'thẻ', 'the', 'tk', 'tài khoản', 'tai khoan',
 ]);
+
+/**
+ * Stage 1 — Protected Compound Masking (Trị False Positive P1-03):
+ * Các cụm chi tiêu chứa từ dễ nhầm với thu nhập ("lương khô", "thưởng thức")
+ * được bảo vệ nguyên khối trước khi xét quy tắc thu nhập!
+ */
+const PROTECTED_EXPENSE_COMPOUNDS = [
+  'lương khô',
+  'luong kho',
+  'thưởng thức',
+  'thuong thuc',
+  'lương thực',
+  'luong thuc',
+];
 
 const REFUND_PHRASES = [
   'hoàn tiền', 'hoan tien', 'refund', 'hoàn trả', 'hoan tra', 'trả hàng hoàn tiền',
 ];
 
-const INCOME_PHRASES = [
-  'nhận lương', 'nhan luong', 'lương tháng', 'luong thang', 'lương gia sư',
-  'luong gia su', 'lương', 'luong', 'mẹ gửi', 'me gui', 'bố gửi', 'bo gui',
-  'ba mẹ gửi', 'gia đình gửi', 'nhà gửi', 'trợ cấp', 'tro cap', 'học bổng',
-  'hoc bong', 'tiền thưởng', 'tien thuong', 'thưởng', 'thuong', 'pass đồ',
-  'pass do', 'bán đồ', 'ban do', 'thanh lý', 'thanh ly', 'lì xì', 'li xi',
-  'freelance', 'thu nhập', 'thu nhap',
+/**
+ * Cụm thu nhập có ngữ cảnh rõ ràng (KHÔNG chứa từ đơn 'lương' hay 'thưởng' trần gây bắt nhầm "lương khô" / "thưởng thức"!)
+ */
+const CONTEXTUAL_INCOME_PHRASES = [
+  'nhận lương', 'nhan luong', 'lương tháng', 'luong thang', 'trả lương', 'tra luong',
+  'lương công ty', 'luong cong ty', 'lương chính', 'luong chinh', 'tiền lương', 'tien luong',
+  'nhận thưởng', 'nhan thuong', 'tiền thưởng', 'tien thuong', 'thưởng tết', 'thuong tet',
+  'thưởng dự án', 'thuong du an', 'thưởng kpi', 'thuong kpi', 'thưởng quý', 'thuong quy',
+  'phụ cấp', 'phu cap', 'hoa hồng', 'hoa hong',
+  'pass đồ', 'pass do', 'bán đồ', 'ban do', 'thanh lý', 'thanh ly',
+  'lì xì', 'li xi', 'freelance', 'thu nhập', 'thu nhap', 'cổ tức', 'co tuc',
+  'lãi tiết kiệm', 'lai tiet kiem', 'hoàn thuế', 'hoan thue',
+];
+
+const AMOUNT_END_BOUNDARY = '(?=\\s|[.,;!?)]|$)';
+
+const EXPLICIT_AMOUNT_PATTERNS: Array<{
+  regexFactory: () => RegExp;
+  compute: (m: RegExpExecArray) => number;
+}> = [
+  // "1tr5", "2tr250", "1 củ 5" (BỎ chữ đơn 'm' tránh nhầm "2m vải" -> 2.000.000đ!)
+  {
+    regexFactory: () =>
+      new RegExp(
+        `(?:^|[\\s,(])(\\d+)\\s*(?:tr|triệu|trieu|củ|cu)\\s*(\\d{1,6})${AMOUNT_END_BOUNDARY}`,
+        'giu'
+      ),
+    compute: (m) =>
+      Number(m[1]) * 1_000_000 + Number(m[2].padEnd(6, '0').slice(0, 6)),
+  },
+  // "22tr", "1.5tr", "2,5 triệu", "5 củ"
+  {
+    regexFactory: () =>
+      new RegExp(
+        `(?:^|[\\s,(])(\\d+(?:[.,]\\d+)?)\\s*(?:tr|triệu|trieu|củ|cu)${AMOUNT_END_BOUNDARY}`,
+        'giu'
+      ),
+    compute: (m) => Math.round(Number(m[1].replace(',', '.')) * 1_000_000),
+  },
+  // "2 lít", "1.5 xị" (= 100k)
+  {
+    regexFactory: () =>
+      new RegExp(
+        `(?:^|[\\s,(])(\\d+(?:[.,]\\d+)?)\\s*(?:lít|lit|xị|xi)${AMOUNT_END_BOUNDARY}`,
+        'giu'
+      ),
+    compute: (m) => Math.round(Number(m[1].replace(',', '.')) * 100_000),
+  },
+  // "45k", "850k,", "70 nghìn", "35 ngàn", "50 cành"
+  {
+    regexFactory: () =>
+      new RegExp(
+        `(?:^|[\\s,(])(\\d+(?:[.,]\\d+)?)\\s*(?:k|nghìn|nghin|ngàn|ngan|ng|cành|canh)${AMOUNT_END_BOUNDARY}`,
+        'giu'
+      ),
+    compute: (m) => Math.round(Number(m[1].replace(',', '.')) * 1_000),
+  },
+  // Dạng dấu chấm hàng nghìn chuẩn VN: "45.000", "3.000.000đ"
+  {
+    regexFactory: () =>
+      new RegExp(
+        `(?:^|[\\s,(])(\\d{1,3}(?:\\.\\d{3})+)\\s*(?:vnđ|vnd|đ|d)?${AMOUNT_END_BOUNDARY}`,
+        'giu'
+      ),
+    compute: (m) => Number(m[1].replace(/\./g, '')),
+  },
+  // Số nguyên >= 1000: "45000", "120000đ"
+  {
+    regexFactory: () =>
+      new RegExp(
+        `(?:^|[\\s,(])(\\d{4,9})\\s*(?:vnđ|vnd|đ|d)?${AMOUNT_END_BOUNDARY}`,
+        'giu'
+      ),
+    compute: (m) => Number(m[1]),
+  },
 ];
 
 /**
- * PIPELINE NLP TIẾNG VIỆT 5 TẦNG (HYBRID DETERMINISTIC + PERSONAL LEARNING, < 2ms):
- * - Tầng 1: Unicode NFC + Dual-Track Word-Boundary Tokenization (có dấu 1.0, không dấu 0.6)
- * - Tầng 2: Span Consumption Grammar (Chuyển khoản -> Thời gian -> Số tiền + Negative Context)
- * - Tầng 3: Longest-Match Phrase Matcher (cụm dài tiêu thụ trước cụm ngắn: "nước ép" > "nước")
- * - Tầng 4: Online Personal Learner (bộ nhớ quán quen suy giảm theo thời gian)
- * - Tầng 5: Field Provenance Lock (tích hợp trên QuickAddSheet)
+ * PIPELINE NLP TIẾNG VIỆT 5 TẦNG TÁI THIẾT KẾ (Trụ cột C — < 2ms):
+ * - Stage 1: Unicode NFC + Protected Compound Masking ("lương khô", "thưởng thức") + Dấu câu tự nhiên ("45k,")
+ * - Stage 2: Transfer & Wallet Extraction (ưu tiên VietinBank/Agribank + bridgeSet mở rộng có 'ra')
+ * - Stage 3: Competitive Longest-Match Scoring giữa Income có ngữ cảnh & Expense
+ * - Stage 4: Type-Safe Personal Learner (khóa cứng learnedAcc.type === targetAccountType)
+ * - Hỗ trợ gợi ý tách nhiều mục khi nhập câu liệt kê dấu phẩy ("ăn trưa 45k, trà đá 5k")
  */
 export function parseVietnameseLedgerInput(params: {
   rawInput: string;
   accounts: LedgerAccount[];
   memory?: NlpMemoryRecord[];
   now?: Date;
+  _disableSplitDetect?: boolean;
 }): ParsedNlpResult {
-  const { rawInput, accounts, memory = [], now = new Date() } = params;
+  const {
+    rawInput,
+    accounts,
+    memory = [],
+    now = new Date(),
+    _disableSplitDetect = false,
+  } = params;
   const nfcInput = normalizeUnicodeNfc(rawInput).trim();
 
   if (!nfcInput) {
@@ -166,7 +259,6 @@ export function parseVietnameseLedgerInput(params: {
     (a) => (a.type === 'expense' || a.type === 'income') && a.archivedAt === null
   );
 
-  // Xây danh sách bí danh Ví (ĐÃ LOẠI BỎ "ví", "tiền", "thẻ"!)
   interface AliasDef {
     accountId: string;
     wordsNfc: string[];
@@ -207,11 +299,11 @@ export function parseVietnameseLedgerInput(params: {
 
   const tokens = tokenizeWithSpans(nfcInput);
 
-  // Hàm khớp chuỗi từ chính xác theo ranh giới từ (Word-Boundary Phrase Match)
   function findPhraseMatch(
     targetWordsNfc: string[],
     targetWordsAscii: string[],
-    allowConsumed = false
+    allowConsumed = false,
+    blockedMask?: boolean[]
   ): {
     tokenStartIdx: number;
     tokenEndIdx: number;
@@ -234,6 +326,9 @@ export function parseVietnameseLedgerInput(params: {
       const charStart = tokens[i].start;
       const charEnd = tokens[i + len - 1].end;
       if (!allowConsumed && isRangeConsumed(consumed, charStart, charEnd)) {
+        continue;
+      }
+      if (blockedMask && isRangeConsumed(blockedMask, charStart, charEnd)) {
         continue;
       }
 
@@ -269,7 +364,22 @@ export function parseVietnameseLedgerInput(params: {
   }
 
   // ===========================================================================
-  // TẦNG 2 — ƯU TIÊN 1: CHUYỂN KHOẢN (từ <VíA> sang/qua/về/-> <VíB>) & HOÀN TIỀN
+  // STAGE 1: PROTECTED COMPOUND MASKING ("lương khô", "thưởng thức")
+  // ===========================================================================
+  const protectedExpenseMask = new Array<boolean>(nfcInput.length).fill(false);
+  let hasProtectedExpenseCompound = false;
+  for (const compound of PROTECTED_EXPENSE_COMPOUNDS) {
+    const wn = normalizeUnicodeNfc(compound).toLowerCase().split(' ');
+    const wa = stripVietnameseAccents(compound).split(' ');
+    const hit = findPhraseMatch(wn, wa, true);
+    if (hit) {
+      markConsumed(protectedExpenseMask, hit.charStart, hit.charEnd);
+      hasProtectedExpenseCompound = true;
+    }
+  }
+
+  // ===========================================================================
+  // STAGE 2: CHUYỂN KHOẢN (từ <VíA> sang/qua/về/ra/-> <VíB>) & HOÀN TIỀN
   // ===========================================================================
   let kind: EntryKind = 'expense';
   let walletAccountId: string | undefined;
@@ -298,9 +408,8 @@ export function parseVietnameseLedgerInput(params: {
   }
   foundWallets.sort((a, b) => a.tokenStartIdx - b.tokenStartIdx);
 
-  // Kiểm tra ngữ pháp chuyển khoản rõ ràng: có từ nối sang/qua/về/vào/-> giữa 2 ví
   const transferConnectorRegex =
-    /(?:^|\s)(từ|tu|chuyển|chuyen|rút|rut|nạp|nap|sang|qua|vào|vao|về|ve|->|→)(?=\s|$)/i;
+    /(?:^|\s)(từ|tu|chuyển|chuyen|ck|rút|rut|nạp|nap|sang|qua|vào|vao|về|ve|ra|->|→)(?=\s|$)/i;
   const hasTransferBridge =
     foundWallets.length >= 2 && transferConnectorRegex.test(nfcInput);
 
@@ -309,15 +418,19 @@ export function parseVietnameseLedgerInput(params: {
     walletAccountId = foundWallets[0].accountId;
     toWalletAccountId = foundWallets[1].accountId;
 
-    // Mở rộng Span Consumption Tầng 2 (trị P2-2 mà KHÔNG ăn nhầm "Mua sách từ điển"!):
-    // Tiêu thụ trọn giới từ cầu nối "từ" đứng ngay trước <VíA> và "sang|qua|về|vào|->" nằm giữa <VíA> và <VíB>
     const w0 = foundWallets[0];
     const w1 = foundWallets[1];
     const prevBeforeW0 = tokens[w0.tokenStartIdx - 1];
-    if (prevBeforeW0 && (prevBeforeW0.ascii === 'tu' || prevBeforeW0.ascii === 'bang')) {
+    if (
+      prevBeforeW0 &&
+      (prevBeforeW0.ascii === 'tu' || prevBeforeW0.ascii === 'bang')
+    ) {
       markConsumed(consumed, prevBeforeW0.start, prevBeforeW0.end);
     }
-    const bridgeSet = new Set(['sang', 'qua', 've', 'vao', 'den', 'toi', '->', '→']);
+    // Mở rộng bridgeSet thêm 'ra', 'xuong', 'len' (trị lỗi "rút 500k từ vietinbank ra tiền mặt"!)
+    const bridgeSet = new Set([
+      'sang', 'qua', 've', 'vao', 'den', 'toi', 'ra', 'xuong', 'len', '->', '→',
+    ]);
     for (let idx = w0.tokenEndIdx + 1; idx < w1.tokenStartIdx; idx++) {
       if (bridgeSet.has(tokens[idx].ascii) || bridgeSet.has(tokens[idx].raw)) {
         markConsumed(consumed, tokens[idx].start, tokens[idx].end);
@@ -346,37 +459,48 @@ export function parseVietnameseLedgerInput(params: {
     }
   }
 
-  // Kiểm tra Thu nhập / Lương / Chu cấp
+  // Kiểm tra Thu nhập có ngữ cảnh (bỏ qua vùng đã bị Protected Expense Compound che!)
+  let hasContextualIncomeSignal = false;
   if (kind === 'expense') {
-    for (const phrase of INCOME_PHRASES) {
+    for (const phrase of CONTEXTUAL_INCOME_PHRASES) {
       const wn = normalizeUnicodeNfc(phrase).toLowerCase().split(' ');
       const wa = stripVietnameseAccents(phrase).split(' ');
-      if (findPhraseMatch(wn, wa, true)) {
-        kind = 'income';
+      if (findPhraseMatch(wn, wa, true, protectedExpenseMask)) {
+        hasContextualIncomeSignal = true;
         break;
       }
     }
   }
 
   // ===========================================================================
-  // TẦNG 2 — ƯU TIÊN 2: TIÊU THỤ THỜI GIAN TRƯỚC KHI TÌM SỐ TIỀN (TRỊ P1-13!)
+  // TIÊU THỤ THỜI GIAN TRƯỚC KHI TÌM SỐ TIỀN
   // ===========================================================================
   let dateOffsetDays = 0;
 
   const timePatterns: Array<{ regex: RegExp; offset?: number }> = [
-    { regex: /\b(hôm kia|hom kia)\b/gi, offset: -2 },
+    { regex: /(?<![\p{L}\p{N}])(hôm kia|hom kia)(?![\p{L}\p{N}])/giu, offset: -2 },
     {
-      regex: /\b(hôm qua|hom qua|tối qua|toi qua|trưa qua|trua qua|sáng qua|sang qua)\b/gi,
+      regex:
+        /(?<![\p{L}\p{N}])(hôm qua|hom qua|tối qua|toi qua|trưa qua|trua qua|sáng qua|sang qua)(?![\p{L}\p{N}])/giu,
       offset: -1,
     },
     {
-      regex: /\b(hôm nay|hom nay|sáng nay|sang nay|trưa nay|trua nay|tối nay|toi nay)\b/gi,
+      regex:
+        /(?<![\p{L}\p{N}])(hôm nay|hom nay|sáng nay|sang nay|trưa nay|trua nay|tối nay|toi nay)(?![\p{L}\p{N}])/giu,
       offset: 0,
     },
-    // Tiêu thụ giờ giấc & khoảng thời gian để "15 phút" / "lúc 12:30" không bao giờ thành tiền!
-    { regex: /\b(?:lúc|luc)?\s*\d{1,2}\s*(?::|h|giờ|gio)\s*\d{0,2}\b/gi },
-    { regex: /\b\d{1,3}\s*(?:phút|phut|giây|giay|ngày|ngay|tuần|tuan|tháng|thang|năm|nam)\b/gi },
-    { regex: /\b(?:ngày|ngay)?\s*\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/gi },
+    {
+      regex:
+        /(?<![\p{L}\p{N}])(?:lúc|luc)?\s*\d{1,2}\s*(?::|h|giờ|gio)\s*\d{0,2}(?![\p{L}\p{N}])/giu,
+    },
+    {
+      regex:
+        /(?<![\p{L}\p{N}])\d{1,3}\s*(?:phút|phut|giây|giay|ngày|ngay|tuần|tuan|tháng|thang|năm|nam)(?![\p{L}\p{N}])/giu,
+    },
+    {
+      regex:
+        /(?<![\p{L}\p{N}])(?:ngày|ngay)?\s*\d{1,2}\/\d{1,2}(?:\/\d{2,4})?(?![\p{L}\p{N}])/giu,
+    },
   ];
 
   for (const tp of timePatterns) {
@@ -392,52 +516,17 @@ export function parseVietnameseLedgerInput(params: {
   }
 
   // ===========================================================================
-  // TẦNG 2 — ƯU TIÊN 3: TRÍCH XUẤT SỐ TIỀN CÓ NGỮ CẢNH & NEGATIVE CONTEXT WINDOW
+  // TRÍCH XUẤT SỐ TIỀN CÓ NGỮ CẢNH & DẤU CÂU TỰ NHIÊN
   // ===========================================================================
   let amount: number | null = null;
   let amountConfidence: 'high' | 'medium' | 'none' = 'none';
 
-  const explicitAmountPatterns: Array<{
-    regex: RegExp;
-    compute: (m: RegExpExecArray) => number;
-  }> = [
-    // "1tr5", "2tr250", "1m5"
-    {
-      regex: /(?:^|\s)(\d+)\s*(?:tr|triệu|trieu|m|củ|cu)\s*(\d{1,6})(?=\s|$)/gi,
-      compute: (m) =>
-        Number(m[1]) * 1_000_000 + Number(m[2].padEnd(6, '0').slice(0, 6)),
-    },
-    // "3tr", "1.5tr", "2,5 triệu", "2 củ"
-    {
-      regex: /(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|trieu|m|củ|cu)(?=\s|$)/gi,
-      compute: (m) => Math.round(Number(m[1].replace(',', '.')) * 1_000_000),
-    },
-    // "2 lít", "1.5 lit" (tiếng lóng Việt Nam = 100k)
-    {
-      regex: /(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:lít|lit|xị|xi)(?=\s|$)/gi,
-      compute: (m) => Math.round(Number(m[1].replace(',', '.')) * 100_000),
-    },
-    // "45k", "70 nghìn", "35 ngàn", "35ng", "50 cành"
-    {
-      regex: /(?:^|\s)(\d+(?:[.,]\d+)?)\s*(?:k|nghìn|nghin|ngàn|ngan|ng|cành|canh)(?=\s|$)/gi,
-      compute: (m) => Math.round(Number(m[1].replace(',', '.')) * 1_000),
-    },
-    // Dạng dấu chấm hàng nghìn chuẩn VN: "45.000", "1.500.000đ"
-    {
-      regex: /(?:^|\s)(\d{1,3}(?:\.\d{3})+)\s*(?:đ|d|vnd|vnđ)?(?=\s|$)/gi,
-      compute: (m) => Number(m[1].replace(/\./g, '')),
-    },
-    // Số nguyên >= 1000: "45000", "120000đ"
-    {
-      regex: /(?:^|\s)(\d{4,9})\s*(?:đ|d|vnd|vnđ)?(?=\s|$)/gi,
-      compute: (m) => Number(m[1]),
-    },
-  ];
-
-  for (const pat of explicitAmountPatterns) {
+  for (const pat of EXPLICIT_AMOUNT_PATTERNS) {
+    const rx = pat.regexFactory();
     let m: RegExpExecArray | null;
-    while ((m = pat.regex.exec(nfcInput)) !== null) {
-      const start = m.index + (m[0].startsWith(' ') ? 1 : 0);
+    while ((m = rx.exec(nfcInput)) !== null) {
+      const leadOffset = /^[\s,(]/.test(m[0]) ? 1 : 0;
+      const start = m.index + leadOffset;
       const end = m.index + m[0].length;
       if (isRangeConsumed(consumed, start, end)) continue;
       const val = pat.compute(m);
@@ -452,13 +541,13 @@ export function parseVietnameseLedgerInput(params: {
   }
 
   // ===========================================================================
-  // TẦNG 3 — LONGEST-MATCH PHRASE MATCHER (CỤM DÀI TIÊU THỤ TRƯỚC CỤM NGẮN — P1-11!)
+  // STAGE 3 — COMPETITIVE LONGEST-MATCH SCORING (KHÔNG ÉP CỨNG INCOME BẰNG TỪ ĐƠN!)
   // ===========================================================================
   let categoryAccountId: string | undefined;
   let bestCatScore = 0;
+  let winningAccountType: 'income' | 'expense' | undefined;
 
   if (kind !== 'transfer') {
-    const targetAccountType = kind === 'income' ? 'income' : 'expense';
     const candidatePhrases: Array<{
       accountId: string;
       accountType: 'income' | 'expense';
@@ -478,38 +567,62 @@ export function parseVietnameseLedgerInput(params: {
           accountType: cat.type,
           wordsNfc,
           wordsAscii,
-          // Cụm dài hơn luôn có trọng số lớn hơn vượt trội ("nước ép" > "nước")
           phraseWeight: wordsNfc.length * 10 + cleanNfc.length * 0.25,
         });
       }
     }
 
-    // Sắp xếp dài trước ngắn sau!
     candidatePhrases.sort((a, b) => b.phraseWeight - a.phraseWeight);
 
     for (const cp of candidatePhrases) {
       if (kind === 'refund' && cp.accountType !== 'expense') continue;
-      const hit = findPhraseMatch(cp.wordsNfc, cp.wordsAscii, false);
+
+      // Chặn khớp danh mục income bên trong cụm chi tiêu được bảo vệ ("lương khô", "thưởng thức")
+      const maskForCandidate =
+        cp.accountType === 'income' ? protectedExpenseMask : undefined;
+      const hit = findPhraseMatch(
+        cp.wordsNfc,
+        cp.wordsAscii,
+        false,
+        maskForCandidate
+      );
       if (!hit) continue;
 
-      const typeAffinity = cp.accountType === targetAccountType ? 1.25 : 0.85;
-      const totalScore = cp.phraseWeight * hit.weight * typeAffinity;
+      let affinity = 1.0;
+      if (hasContextualIncomeSignal && !hasProtectedExpenseCompound) {
+        affinity = cp.accountType === 'income' ? 1.35 : 0.85;
+      } else if (hasProtectedExpenseCompound) {
+        affinity = cp.accountType === 'expense' ? 1.4 : 0.6;
+      } else {
+        affinity = cp.accountType === 'expense' ? 1.05 : 1.0;
+      }
 
+      const totalScore = cp.phraseWeight * hit.weight * affinity;
       if (totalScore > bestCatScore) {
         bestCatScore = totalScore;
         categoryAccountId = cp.accountId;
-        if (kind === 'expense' && cp.accountType === 'income') {
-          kind = 'income';
-        }
+        winningAccountType = cp.accountType;
+      }
+    }
+
+    // Chốt kind nhất quán tuyệt đối với danh mục thắng điểm!
+    if (kind !== 'refund') {
+      if (winningAccountType === 'income') {
+        kind = 'income';
+      } else if (winningAccountType === 'expense') {
+        kind = 'expense';
+      } else if (hasContextualIncomeSignal) {
+        kind = 'income';
       }
     }
   }
 
   // ===========================================================================
-  // TẦNG 4 — BỘ NHỚ CÁ NHÂN THÍCH NGHI (ONLINE PERSONAL LEARNER — P1-14!)
+  // STAGE 4 — TYPE-SAFE PERSONAL LEARNER (KHÓA CỨNG learnedAcc.type === targetAccountType!)
   // ===========================================================================
   let matchedByMemory = false;
   if (kind !== 'transfer') {
+    const targetAccountType = kind === 'income' ? 'income' : 'expense';
     const learned = scorePersonalMemory({
       inputText: nfcInput,
       memory,
@@ -517,10 +630,9 @@ export function parseVietnameseLedgerInput(params: {
     });
     if (learned.bestCategoryId && learned.score >= 0.8) {
       const learnedAcc = activeCategories.find(
-        (c) => c.id === learned.bestCategoryId
+        (c) => c.id === learned.bestCategoryId && c.type === targetAccountType
       );
       if (learnedAcc) {
-        // Nếu từ điển tĩnh chưa khớp chắc hoặc bộ nhớ cá nhân mạnh -> ưu tiên thói quen cá nhân!
         if (!categoryAccountId || learned.score >= 2.2) {
           categoryAccountId = learnedAcc.id;
           matchedByMemory = true;
@@ -558,7 +670,38 @@ export function parseVietnameseLedgerInput(params: {
     }
   }
 
-  // Dựng ghi chú sạch từ các phần chưa bị tiêu thụ (giữ nguyên dấu tiếng Việt, KHÔNG dùng regex cắt giới từ hậu kỳ!)
+  // Phát hiện câu liệt kê nhiều món ngăn bằng dấu phẩy / "+" (VD: "ăn trưa 45k, trà đá 5k") để gợi ý Tách danh mục!
+  let suggestedSplits: SuggestedSplitItem[] | undefined;
+  if (!_disableSplitDetect && kind === 'expense' && /[,;+]/.test(nfcInput)) {
+    const rawSegments = nfcInput
+      .split(/[,;]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 3);
+    if (rawSegments.length >= 2) {
+      const parsedSegs: SuggestedSplitItem[] = [];
+      for (const seg of rawSegments) {
+        const sub = parseVietnameseLedgerInput({
+          rawInput: seg,
+          accounts,
+          memory,
+          now,
+          _disableSplitDetect: true,
+        });
+        if (sub.amount && sub.amount > 0) {
+          parsedSegs.push({
+            note: sub.note,
+            amount: sub.amount,
+            categoryAccountId: sub.categoryAccountId,
+          });
+        }
+      }
+      if (parsedSegs.length >= 2) {
+        suggestedSplits = parsedSegs;
+      }
+    }
+  }
+
+  // Dựng ghi chú sạch từ các phần chưa bị tiêu thụ
   const noteParts: string[] = [];
   for (const tok of tokens) {
     if (!isRangeConsumed(consumed, tok.start, tok.end)) {
@@ -569,12 +712,18 @@ export function parseVietnameseLedgerInput(params: {
 
   if (
     kind === 'transfer' &&
-    (!cleanNote || /^(?:chuyển|chuyen|chuyển tiền|chuyen tien)$/i.test(cleanNote))
+    (!cleanNote ||
+      /^(?:chuyển|chuyen|ck|chuyển tiền|chuyen tien|rút|rut|rút tiền|rut tien)$/i.test(
+        cleanNote
+      ))
   ) {
     const fromName = activeWallets.find((w) => w.id === walletAccountId)?.name;
     const toName = activeWallets.find((w) => w.id === toWalletAccountId)?.name;
+    const verb = /^(?:rút|rut)/i.test(cleanNote) ? 'Rút tiền' : 'Chuyển';
     cleanNote =
-      fromName && toName ? `Chuyển ${fromName} → ${toName}` : 'Chuyển tiền nội bộ';
+      fromName && toName
+        ? `${verb} ${fromName} → ${toName}`
+        : 'Chuyển tiền nội bộ';
   } else if (cleanNote) {
     cleanNote = cleanNote.charAt(0).toUpperCase() + cleanNote.slice(1);
   } else if (categoryAccountId) {
@@ -592,7 +741,9 @@ export function parseVietnameseLedgerInput(params: {
       : subDays(now, Math.abs(dateOffsetDays)).getTime();
 
   const confidence: ParsedNlpResult['confidence'] =
-    amount !== null && amountConfidence === 'high' && (categoryAccountId || kind === 'transfer')
+    amount !== null &&
+    amountConfidence === 'high' &&
+    (categoryAccountId || kind === 'transfer')
       ? 'high'
       : amount !== null
         ? 'medium'
@@ -611,5 +762,6 @@ export function parseVietnameseLedgerInput(params: {
     occurredAt,
     confidence,
     matchedByMemory,
+    suggestedSplits,
   };
 }

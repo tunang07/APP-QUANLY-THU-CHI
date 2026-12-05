@@ -11,7 +11,8 @@ export interface DerivedLedgerState {
   accountBalances: Map<string, number>;      // Số dư trực tiếp của mọi tài khoản
   walletBankTotals: Map<string, number>;     // Số dư thực trên App ngân hàng = Ví + Tổng Hũ con
   walletAvailableTotals: Map<string, number>;// Số dư khả dụng tự do tiêu = Balance(Ví)
-  liquidUnallocatedCash: number;             // Tiền mặt / Ngân hàng / Ví ĐT khả dụng thực tế (không tính thẻ tín dụng âm & không tính hũ đã khoanh)
+  liquidUnallocatedCash: number;             // Tiền mặt / Ngân hàng / Ví ĐT khả dụng thực tế (không tính thẻ tín dụng âm & hũ đã khoanh)
+  creditCardObligationReserve: number;       // Tổng nghĩa vụ dư nợ thẻ tín dụng / ví trả sau cần thanh toán (>= 0)
   totalWalletAssets: number;                 // Tổng các ví (đã trừ nợ trả sau âm)
   totalEnvelopes: number;                    // Tổng các hũ tích lũy
   totalReceivables: number;                  // Tổng bạn bè đang nợ mình (>= 0)
@@ -27,9 +28,10 @@ export class LedgerKindMutationError extends Error {
   readonly prevKind: EntryKind;
   readonly nextKind: EntryKind;
 
-  constructor(prevKind: EntryKind, nextKind: EntryKind) {
+  constructor(prevKind: EntryKind, nextKind: EntryKind, detail?: string) {
     super(
-      `Không được phép đổi loại bút toán vượt ranh giới kế toán (${prevKind} → ${nextKind}). Hãy xóa mềm và tạo mới trong đúng phân hệ.`
+      detail ??
+        `Không được phép đổi loại bút toán vượt ranh giới kế toán (${prevKind} → ${nextKind}). Hãy xóa mềm và tạo mới trong đúng phân hệ.`
     );
     this.name = 'LedgerKindMutationError';
     this.prevKind = prevKind;
@@ -38,8 +40,7 @@ export class LedgerKindMutationError extends Error {
 }
 
 /**
- * Rào chắn Domain Repository: cấm tuyệt đối đột biến `kind` vượt ranh giới nhóm kế toán
- * (VD: cấm biến debt_issue / debt_settle / adjustment thành expense và ngược lại)
+ * Rào chắn Domain Repository (mức `kind`): cấm tuyệt đối đột biến `kind` vượt ranh giới nhóm kế toán
  */
 export function assertValidKindTransition(
   prevKind: EntryKind,
@@ -54,16 +55,79 @@ export function assertValidKindTransition(
     throw new LedgerKindMutationError(prevKind, nextKind);
   }
 
-  // Các bút toán hệ thống (debt_issue, debt_settle, adjustment) không được đổi loại lẫn nhau
   if (!prevIsQuick) {
     throw new LedgerKindMutationError(prevKind, nextKind);
   }
 }
 
+function hasEnvelopePosting(
+  entry: LedgerEntry,
+  accountMap?: ReadonlyMap<string, LedgerAccount>
+): boolean {
+  if (entry.metadata?.isEnvelopeTransfer) return true;
+  if (!accountMap) {
+    return entry.postings.some((p) => p.accountId.startsWith('env_'));
+  }
+  return entry.postings.some(
+    (p) => accountMap.get(p.accountId)?.type === 'asset_envelope'
+  );
+}
+
 /**
- * Kiểm tra bất biến cốt lõi của Sổ cái Kép trước khi ghi xuống DB
+ * Rào chắn Domain Repository toàn diện khi cập nhật bút toán (Chặn triệt để P0-01 & đột biến cấu trúc):
+ * - Cấm đổi kind vượt ranh giới kế toán
+ * - Cấm đổi bút toán Phân bổ lương đa dòng (Payday Allocation) sang loại khác (expense/transfer/refund)
+ * - Cấm đổi bút toán Nạp/Rút Hũ (asset_envelope <-> asset_wallet) thành chuyển khoản ví thường (wallet <-> wallet) và ngược lại
+ * - Cấm đổi bút toán Tất toán thẻ tín dụng sang loại khác
  */
-export function assertLedgerEntryInvariant(entry: LedgerEntry): void {
+export function assertValidLedgerMutation(
+  prevEntry: LedgerEntry,
+  nextEntry: LedgerEntry,
+  accountMap?: ReadonlyMap<string, LedgerAccount>
+): void {
+  assertValidKindTransition(prevEntry.kind, nextEntry.kind);
+
+  const prevIsPayday =
+    Boolean(prevEntry.metadata?.isPaydayAllocation) ||
+    (prevEntry.kind === 'income' && prevEntry.postings.length > 2);
+  if (prevIsPayday && nextEntry.kind !== 'income') {
+    throw new LedgerKindMutationError(
+      prevEntry.kind,
+      nextEntry.kind,
+      'Không được phép biến đổi bút toán Phân bổ Lương đa ví/hũ sang loại giao dịch khác.'
+    );
+  }
+
+  if (prevEntry.metadata?.isCreditSettlement && nextEntry.kind !== 'transfer') {
+    throw new LedgerKindMutationError(
+      prevEntry.kind,
+      nextEntry.kind,
+      'Không được phép biến đổi bút toán Tất toán Thẻ tín dụng sang loại khác.'
+    );
+  }
+
+  const prevHasEnv = hasEnvelopePosting(prevEntry, accountMap);
+  const nextHasEnv = hasEnvelopePosting(nextEntry, accountMap);
+  if (prevEntry.kind === 'transfer' && prevHasEnv !== nextHasEnv) {
+    throw new LedgerKindMutationError(
+      prevEntry.kind,
+      nextEntry.kind,
+      'Không được phép biến đổi bút toán Nạp/Rút Hũ tích lũy thành chuyển khoản giữa 2 ví thường.'
+    );
+  }
+}
+
+/**
+ * Kiểm tra bất biến cốt lõi của Sổ cái Kép trước khi ghi xuống DB:
+ * 1. Tối thiểu 2 postings và tối thiểu 2 tài khoản phân biệt (chặn tự chuyển cùng ví)
+ * 2. Mọi posting.amount là số nguyên VND khác 0 (Number.isSafeInteger && !== 0)
+ * 3. Tổng postings === 0 tuyệt đối
+ * 4. (Khi có accountMap) Mọi accountId tồn tại & loại tài khoản khớp với entry.kind
+ */
+export function assertLedgerEntryInvariant(
+  entry: LedgerEntry,
+  accountMap?: ReadonlyMap<string, LedgerAccount>
+): void {
   if (!entry.id) {
     throw new Error('LedgerEntry thiếu ID');
   }
@@ -72,6 +136,8 @@ export function assertLedgerEntryInvariant(entry: LedgerEntry): void {
   }
 
   let sum = 0;
+  const distinctAccounts = new Set<string>();
+
   for (const p of entry.postings) {
     if (!p.accountId) {
       throw new Error(`Posting trong ${entry.id} thiếu accountId`);
@@ -81,7 +147,19 @@ export function assertLedgerEntryInvariant(entry: LedgerEntry): void {
         `Posting ${p.id} chứa số không nguyên (${p.amount}) — vi phạm bất biến VND Integer`
       );
     }
+    if (p.amount === 0) {
+      throw new Error(
+        `Posting ${p.id} có giá trị 0đ — mọi dòng hạch toán Sổ cái Kép phải khác 0`
+      );
+    }
+    distinctAccounts.add(p.accountId);
     sum += p.amount;
+  }
+
+  if (distinctAccounts.size < 2) {
+    throw new Error(
+      `Giao dịch ${entry.id} chỉ có 1 tài khoản duy nhất (không được tự chuyển cùng một ví)`
+    );
   }
 
   if (sum !== 0) {
@@ -100,34 +178,75 @@ export function assertLedgerEntryInvariant(entry: LedgerEntry): void {
       `Giao dịch ${entry.id} loại ${entry.kind} bắt buộc phải có trường behavior`
     );
   }
+
+  // Kiểm tra tương thích khóa ngoại & loại tài khoản kế toán (kind <-> AccountType)
+  if (accountMap) {
+    const types: AccountType[] = [];
+    for (const p of entry.postings) {
+      const acc = accountMap.get(p.accountId);
+      if (!acc) {
+        throw new Error(
+          `Giao dịch ${entry.id} tham chiếu tới tài khoản không tồn tại: ${p.accountId}`
+        );
+      }
+      types.push(acc.type);
+    }
+
+    if (entry.kind === 'expense') {
+      if (!types.includes('expense')) {
+        throw new Error(`Bút toán chi tiêu ${entry.id} thiếu tài khoản danh mục chi (expense)`);
+      }
+      if (types.includes('income')) {
+        throw new Error(`Bút toán chi tiêu ${entry.id} không được chứa tài khoản thu nhập (income)`);
+      }
+    } else if (entry.kind === 'income') {
+      if (!types.includes('income')) {
+        throw new Error(`Bút toán thu nhập ${entry.id} thiếu tài khoản danh mục thu (income)`);
+      }
+      if (types.includes('expense')) {
+        throw new Error(`Bút toán thu nhập ${entry.id} không được chứa tài khoản chi tiêu (expense)`);
+      }
+    } else if (entry.kind === 'refund') {
+      if (!types.includes('expense')) {
+        throw new Error(`Bút toán hoàn tiền ${entry.id} phải ghi giảm trên một danh mục chi (expense)`);
+      }
+    } else if (entry.kind === 'transfer') {
+      const invalidTransferType = types.some(
+        (t) => t !== 'asset_wallet' && t !== 'asset_envelope'
+      );
+      if (invalidTransferType) {
+        throw new Error(
+          `Bút toán chuyển khoản ${entry.id} chỉ được phép dịch chuyển giữa Ví và Hũ tích lũy`
+        );
+      }
+    }
+  }
 }
 
 export function isBalancedPostings(postings: Posting[]): boolean {
   if (postings.length < 2) return false;
   let sum = 0;
+  const accounts = new Set<string>();
   for (const p of postings) {
-    if (!Number.isSafeInteger(p.amount)) return false;
+    if (!Number.isSafeInteger(p.amount) || p.amount === 0) return false;
+    accounts.add(p.accountId);
     sum += p.amount;
   }
-  return sum === 0;
+  return sum === 0 && accounts.size >= 2;
 }
 
 /**
- * Tính toán toàn bộ số dư & tài sản ròng trực tiếp trong RAM từ In-Memory Read Model (< 0.5ms cho 25.000 postings).
- * Tuyệt đối KHÔNG dùng Delta Balance để đạt 0% nguy cơ trôi số dư (delta drift).
+ * Tính toán toàn bộ số dư, dự phòng nghĩa vụ thẻ tín dụng & tài sản ròng trực tiếp trong RAM
+ * (< 1ms cho 5.000+ bút toán). Tuyệt đối KHÔNG dùng Delta Balance (0% trôi số dư).
  */
 export function deriveLedgerBalances(
   accounts: LedgerAccount[],
   entries: LedgerEntry[]
 ): DerivedLedgerState {
   const accountBalances = new Map<string, number>();
-  const accountTypeMap = new Map<string, AccountType>();
-  const accountMap = new Map<string, LedgerAccount>();
 
   for (const acc of accounts) {
     accountBalances.set(acc.id, 0);
-    accountTypeMap.set(acc.id, acc.type);
-    accountMap.set(acc.id, acc);
   }
 
   let globalPostingChecksum = 0;
@@ -143,10 +262,10 @@ export function deriveLedgerBalances(
     }
   }
 
-  // Cộng dồn hũ tích lũy về ví mẹ để đối soát khớp 100% với app ngân hàng thực tế
   const envelopeSumByParent = new Map<string, number>();
   let totalWalletAssets = 0;
   let liquidUnallocatedCash = 0;
+  let creditCardObligationReserve = 0;
   let totalEnvelopes = 0;
   let totalReceivables = 0;
   let totalPayables = 0;
@@ -165,7 +284,11 @@ export function deriveLedgerBalances(
     } else if (acc.type === 'asset_wallet') {
       if (!acc.isExcludedFromTotal) {
         totalWalletAssets += bal;
-        if (acc.walletSubType !== 'credit') {
+        if (acc.walletSubType === 'credit') {
+          if (bal < 0) {
+            creditCardObligationReserve += Math.abs(bal);
+          }
+        } else {
           liquidUnallocatedCash += bal;
         }
       }
@@ -189,7 +312,6 @@ export function deriveLedgerBalances(
     walletBankTotals.set(acc.id, freeBal + lockedInEnvelopes);
   }
 
-  // Kiểm chứng: tổng mọi tài khoản (tất cả loại) phải = 0
   const netWorth =
     totalWalletAssets + totalEnvelopes + totalReceivables - totalPayables;
 
@@ -198,6 +320,7 @@ export function deriveLedgerBalances(
     walletBankTotals,
     walletAvailableTotals,
     liquidUnallocatedCash,
+    creditCardObligationReserve,
     totalWalletAssets,
     totalEnvelopes,
     totalReceivables,

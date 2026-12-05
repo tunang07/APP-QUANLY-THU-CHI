@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import {
-  isQuickAddEditableEntry,
+  resolveEntryEditRoute,
+  type AuditReadonlyReason,
   type EntryKind,
+  type LedgerAccount,
   type LedgerEntry,
   type QuickAddLedgerEntry,
 } from '@/domain/ledger/types';
@@ -27,8 +29,13 @@ interface UIState {
   quickAddPrefill: QuickAddPrefill | null;
   /** Lớp phòng thủ 1 (Compile-time): QuickAddSheet CHỈ nhận bút toán giao dịch thường ngày! */
   editingEntry: QuickAddLedgerEntry | null;
-  /** Lớp phòng thủ 3 (UX): Bút toán Sổ nợ / Đối soát / Phân bổ lương mở ở Audit Detail Sheet! */
+  /** Lớp phòng thủ 3 (UX): Bút toán Sổ nợ / Đối soát / Nạp-Rút Hũ / Tài khoản đã ẩn mở ở Audit Detail Sheet! */
   inspectingAuditEntry: LedgerEntry | null;
+  inspectingAuditReason: AuditReadonlyReason | null;
+  /** Cho phép sửa trực tiếp bút toán Phân bổ Lương đa ví/hũ ngay trong PaydayAllocationSheet! */
+  editingPaydayEntry: LedgerEntry | null;
+  /** Guilt-Free Quick Reconcile 1 chạm ngay từ thẻ ví (Điểm mù #7) */
+  quickReconcileWalletId: string | null;
 
   walletManagerOpen: boolean;
   wrappedModalOpen: boolean;
@@ -49,9 +56,14 @@ interface UIState {
   setSelectedCycle: (cycleKey: string) => void;
 
   openQuickAdd: (prefill?: QuickAddPrefill) => void;
-  openEditEntry: (entry: LedgerEntry) => void;
+  openEditEntry: (
+    entry: LedgerEntry,
+    accountMap?: ReadonlyMap<string, LedgerAccount>
+  ) => void;
   closeQuickAdd: () => void;
   closeAuditDetail: () => void;
+  openQuickReconcile: (walletId: string) => void;
+  closeQuickReconcile: () => void;
 
   setWalletManagerOpen: (open: boolean) => void;
   setWrappedModalOpen: (open: boolean) => void;
@@ -62,7 +74,6 @@ interface UIState {
   setPaydayWizardOpen: (open: boolean) => void;
   setMonthEndCloseOpen: (open: boolean) => void;
 
-  /** Reset sạch toàn bộ modal & trạng thái tạm trong RAM khi chuyển Tenant (vibevidb_prod <-> vibevidb_demo) */
   resetEphemeralState: () => void;
 
   toggleDesktopFrame: () => void;
@@ -82,6 +93,9 @@ export const useUIStore = create<UIState>((set) => ({
   quickAddPrefill: null,
   editingEntry: null,
   inspectingAuditEntry: null,
+  inspectingAuditReason: null,
+  editingPaydayEntry: null,
+  quickReconcileWalletId: null,
 
   walletManagerOpen: false,
   wrappedModalOpen: false,
@@ -107,22 +121,39 @@ export const useUIStore = create<UIState>((set) => ({
       quickAddPrefill: prefill ?? null,
       editingEntry: null,
       inspectingAuditEntry: null,
+      inspectingAuditReason: null,
+      editingPaydayEntry: null,
     }),
 
-  openEditEntry: (entry) => {
-    if (isQuickAddEditableEntry(entry)) {
+  openEditEntry: (entry, accountMap) => {
+    const route = resolveEntryEditRoute(entry, accountMap);
+    if (route.target === 'quick_add') {
       set({
         quickAddOpen: true,
-        editingEntry: entry,
+        editingEntry: entry as QuickAddLedgerEntry,
         quickAddPrefill: null,
         inspectingAuditEntry: null,
+        inspectingAuditReason: null,
+        editingPaydayEntry: null,
+      });
+    } else if (route.target === 'payday_wizard') {
+      set({
+        quickAddOpen: false,
+        editingEntry: null,
+        quickAddPrefill: null,
+        inspectingAuditEntry: null,
+        inspectingAuditReason: null,
+        paydayWizardOpen: true,
+        editingPaydayEntry: entry,
       });
     } else {
       set({
         quickAddOpen: false,
         editingEntry: null,
         quickAddPrefill: null,
+        editingPaydayEntry: null,
         inspectingAuditEntry: entry,
+        inspectingAuditReason: route.reason,
       });
     }
   },
@@ -134,7 +165,11 @@ export const useUIStore = create<UIState>((set) => ({
       editingEntry: null,
     }),
 
-  closeAuditDetail: () => set({ inspectingAuditEntry: null }),
+  closeAuditDetail: () =>
+    set({ inspectingAuditEntry: null, inspectingAuditReason: null }),
+
+  openQuickReconcile: (walletId) => set({ quickReconcileWalletId: walletId }),
+  closeQuickReconcile: () => set({ quickReconcileWalletId: null }),
 
   setWalletManagerOpen: (walletManagerOpen) => set({ walletManagerOpen }),
   setWrappedModalOpen: (wrappedModalOpen) => set({ wrappedModalOpen }),
@@ -142,7 +177,11 @@ export const useUIStore = create<UIState>((set) => ({
   setSecuritySheetOpen: (securitySheetOpen) => set({ securitySheetOpen }),
   setShortcutGuideOpen: (shortcutGuideOpen) => set({ shortcutGuideOpen }),
   setBackupImportOpen: (backupImportOpen) => set({ backupImportOpen }),
-  setPaydayWizardOpen: (paydayWizardOpen) => set({ paydayWizardOpen }),
+  setPaydayWizardOpen: (paydayWizardOpen) =>
+    set((s) => ({
+      paydayWizardOpen,
+      editingPaydayEntry: paydayWizardOpen ? s.editingPaydayEntry : null,
+    })),
   setMonthEndCloseOpen: (monthEndCloseOpen) => set({ monthEndCloseOpen }),
 
   resetEphemeralState: () =>
@@ -151,6 +190,9 @@ export const useUIStore = create<UIState>((set) => ({
       quickAddPrefill: null,
       editingEntry: null,
       inspectingAuditEntry: null,
+      inspectingAuditReason: null,
+      editingPaydayEntry: null,
+      quickReconcileWalletId: null,
       walletManagerOpen: false,
       wrappedModalOpen: false,
       aiSheetOpen: false,

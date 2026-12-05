@@ -90,7 +90,7 @@ export function resolveBudgetCycleWindow(params: {
   );
   let endDate = endOfDay(subDays(nextMonthStart, 1));
 
-  // Chế độ linh hoạt theo sự kiện nhận Lương / Chu cấp của chu kỳ này
+  // Chế độ linh hoạt theo sự kiện nhận Lương của chu kỳ này
   if (mode === 'payday_event' && entries.length > 0) {
     const paydayIncome = entries
       .filter(

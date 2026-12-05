@@ -1,7 +1,9 @@
+import { sha256HexSync } from './cryptoVault';
+
 const WEBAUTHN_CRED_STORAGE_KEY = 'vibevi_biometric_cred_id';
 
 /**
- * Băm mã PIN 4 số an toàn bằng SHA-256 (có fallback tất định khi chạy qua LAN HTTP nội bộ)
+ * Băm mã PIN 4 số chuẩn SHA-256 đồng nhất 100% giữa HTTP LAN và HTTPS (dùng FIPS 180-4 fallback)
  */
 export async function hashPinCode(pin: string): Promise<string> {
   const salted = `vibevi_salt_v1:${pin.trim()}`;
@@ -14,15 +16,7 @@ export async function hashPinCode(pin: string): Promise<string> {
       .join('');
   }
 
-  // Fallback nhẹ khi test qua mạng LAN http://192.168.x.x chưa có TLS
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < salted.length; i++) {
-    const ch = salted.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  return `fb_${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
+  return sha256HexSync(salted);
 }
 
 function bufferToBase64Url(buf: ArrayBuffer): string {
@@ -66,7 +60,7 @@ export async function registerFaceIdPasskey(): Promise<boolean> {
       },
       user: {
         id: userId,
-        name: 'sinhvien@vibevi.local',
+        name: 'owner@vibevi.local',
         displayName: 'Chủ ví VibeVí',
       },
       pubKeyCredParams: [
@@ -83,10 +77,14 @@ export async function registerFaceIdPasskey(): Promise<boolean> {
   })) as PublicKeyCredential | null;
 
   if (!credential) return false;
-  localStorage.setItem(
-    WEBAUTHN_CRED_STORAGE_KEY,
-    bufferToBase64Url(credential.rawId)
-  );
+  try {
+    localStorage.setItem(
+      WEBAUTHN_CRED_STORAGE_KEY,
+      bufferToBase64Url(credential.rawId)
+    );
+  } catch {
+    // Ignore storage quota error
+  }
   return true;
 }
 
@@ -96,7 +94,12 @@ export async function registerFaceIdPasskey(): Promise<boolean> {
 export async function verifyFaceIdPasskey(): Promise<boolean> {
   if (!isPlatformBiometricSupported()) return false;
 
-  const savedId = localStorage.getItem(WEBAUTHN_CRED_STORAGE_KEY);
+  let savedId: string | null = null;
+  try {
+    savedId = localStorage.getItem(WEBAUTHN_CRED_STORAGE_KEY);
+  } catch {
+    savedId = null;
+  }
   const challenge = crypto.getRandomValues(new Uint8Array(32));
 
   const assertion = await navigator.credentials.get({

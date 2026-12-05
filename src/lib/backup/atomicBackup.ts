@@ -1,9 +1,11 @@
 import { format } from 'date-fns';
 import { z } from 'zod';
 import { getTenantDb } from '@/db/v2/database';
+import { compareHlc, receiveHlc } from '@/domain/ledger/hlc';
 import { assertLedgerEntryInvariant } from '@/domain/ledger/invariants';
 import type {
   DbTenant,
+  EventBudget,
   LedgerAccount,
   LedgerEntry,
   NlpMemoryRecord,
@@ -15,6 +17,9 @@ import {
   computeSha256Hex,
   decryptWithPassphrase,
   encryptWithPassphrase,
+  MAX_PBKDF2_ITERATIONS,
+  MIN_PBKDF2_ITERATIONS,
+  sha256HexSync,
   type EncryptedEnvelope,
 } from '@/lib/security/cryptoVault';
 
@@ -56,7 +61,9 @@ const LedgerAccountSchema = z
     isExcludedFromTotal: z.boolean().optional(),
     sortOrder: z.number().optional(),
     createdAt: z.number(),
+    updatedAt: z.number().optional(),
     archivedAt: z.number().nullable(),
+    hlc: z.string().optional(),
   })
   .passthrough();
 
@@ -87,12 +94,16 @@ const LedgerEntrySchema = z
         primaryCategoryId: z.string().optional(),
         isPaydayAllocation: z.boolean().optional(),
         isSplitExpense: z.boolean().optional(),
+        isEnvelopeTransfer: z.boolean().optional(),
+        isCreditSettlement: z.boolean().optional(),
+        clientRequestId: z.string().optional(),
       })
       .passthrough()
       .optional(),
     createdAt: z.number(),
     updatedAt: z.number(),
     deletedAt: z.number().nullable(),
+    hlc: z.string().optional(),
   })
   .passthrough();
 
@@ -107,7 +118,28 @@ const RecurringBillSchema = z
     dayOfMonth: z.number().int().min(1).max(31),
     lastPaidCycle: z.string().optional(),
     isActive: z.boolean(),
+    createdAt: z.number().optional(),
+    updatedAt: z.number().optional(),
     archivedAt: z.number().nullable(),
+    deletedAt: z.number().nullable().optional(),
+    hlc: z.string().optional(),
+  })
+  .passthrough();
+
+const EventBudgetSchema = z
+  .object({
+    id: z.string().min(1),
+    tag: z.string().min(1),
+    name: z.string().min(1),
+    targetBudget: z.number().int().positive(),
+    icon: z.string(),
+    color: z.string(),
+    excludeFromMonthlyAnalytics: z.boolean().optional(),
+    createdAt: z.number(),
+    updatedAt: z.number().optional(),
+    archivedAt: z.number().nullable(),
+    deletedAt: z.number().nullable().optional(),
+    hlc: z.string().optional(),
   })
   .passthrough();
 
@@ -143,6 +175,7 @@ const BackupDataSchema = z
     accounts: z.array(LedgerAccountSchema),
     entries: z.array(LedgerEntrySchema),
     recurringBills: z.array(RecurringBillSchema).default([]),
+    eventBudgets: z.array(EventBudgetSchema).default([]),
     quickTemplates: z.array(QuickTemplateSchema).default([]),
     nlpMemory: z.array(NlpMemorySchema).default([]),
     settings: z.record(z.unknown()).optional(),
@@ -154,20 +187,15 @@ const EncryptedEnvelopeHeaderSchema = z.object({
   formatVersion: z.number().int().min(1).optional(),
   alg: z.literal('AES-GCM-256'),
   kdf: z.literal('PBKDF2-SHA256'),
-  iterations: z.number().int().min(100_000),
+  iterations: z.number().int().min(MIN_PBKDF2_ITERATIONS).max(MAX_PBKDF2_ITERATIONS),
   salt: z.string().min(8),
   iv: z.string().min(8),
   ciphertext: z.string().min(8),
 });
 
-/**
- * Vỏ bọc Verify-Then-Parse v2.1:
- * `payloadRaw` lưu chuỗi JSON gốc để kiểm chứng SHA-256 TRƯỚC KHI chạm vào JSON.parse/Zod.parse!
- * Nhờ đó hoàn toàn miễn nhiễm với việc đảo thứ tự key JSON hay thêm trường optional ở các bản v2.2+.
- */
 const RawPayloadEnvelopeSchema = z.object({
   app: z.literal('vibevi-shadow-ledger'),
-  schemaVersion: z.literal(2),
+  schemaVersion: z.union([z.literal(2), z.literal(3)]),
   formatVersion: z.number().int().min(2).optional(),
   exportedAt: z.number(),
   payloadRaw: z.string().min(2),
@@ -186,9 +214,19 @@ export interface LedgerSnapshotData {
   accounts: LedgerAccount[];
   entries: LedgerEntry[];
   recurringBills: RecurringBill[];
+  eventBudgets?: EventBudget[];
   quickTemplates: QuickTemplate[];
   nlpMemory: NlpMemoryRecord[];
   settings?: Partial<UserSettings>;
+}
+
+export type ConflictChoice = 'hlc_auto' | 'keep_local' | 'use_incoming';
+
+export interface EntryImportConflict {
+  entryId: string;
+  local: LedgerEntry;
+  incoming: LedgerEntry;
+  recommended: 'keep_local' | 'use_incoming';
 }
 
 export interface StagedImportPreview {
@@ -200,17 +238,53 @@ export interface StagedImportPreview {
   existingEntries: number;
   newEntriesOnMerge: number;
   updatedEntriesOnMerge: number;
+  conflicts: EntryImportConflict[];
   data: LedgerSnapshotData;
 }
 
+/**
+ * Lọc tuyệt đối các trường bảo mật/giao diện cục bộ thiết bị trước khi xuất sao lưu:
+ * KHÔNG BAO GIỜ xuất `pinHash`, `biometricEnabled`, `geminiApiKey`, `theme`, `privacyMode`!
+ */
+function sanitizeStructuralSettings(
+  settings?: Record<string, unknown>
+): Partial<UserSettings> | undefined {
+  if (!settings) return undefined;
+  const out: Partial<UserSettings> = {
+    id: 'default',
+  };
+  if (typeof settings.userName === 'string') out.userName = settings.userName;
+  if (typeof settings.monthlyBudget === 'number')
+    out.monthlyBudget = settings.monthlyBudget;
+  if (
+    settings.budgetCycleMode === 'fixed_day' ||
+    settings.budgetCycleMode === 'payday_event'
+  ) {
+    out.budgetCycleMode = settings.budgetCycleMode;
+  }
+  if (typeof settings.cycleAnchorDay === 'number')
+    out.cycleAnchorDay = settings.cycleAnchorDay;
+  if (typeof settings.ledgerEpoch === 'number')
+    out.ledgerEpoch = settings.ledgerEpoch;
+  if (typeof settings.onboardingCompleted === 'boolean')
+    out.onboardingCompleted = settings.onboardingCompleted;
+  if (typeof settings.lastHlc === 'string') out.lastHlc = settings.lastHlc;
+  if (typeof settings.updatedAt === 'number') out.updatedAt = settings.updatedAt;
+  if (settings.paydayTemplate && typeof settings.paydayTemplate === 'object') {
+    out.paydayTemplate = settings.paydayTemplate as UserSettings['paydayTemplate'];
+  }
+  return out;
+}
+
 function buildSanitizedDataPayload(snapshot: LedgerSnapshotData): LedgerSnapshotData {
-  const safeSettings = snapshot.settings
-    ? { ...snapshot.settings, geminiApiKey: undefined }
-    : undefined;
+  const safeSettings = sanitizeStructuralSettings(
+    snapshot.settings as Record<string, unknown> | undefined
+  );
   return {
     accounts: snapshot.accounts,
     entries: snapshot.entries,
     recurringBills: snapshot.recurringBills,
+    eventBudgets: snapshot.eventBudgets ?? [],
     quickTemplates: snapshot.quickTemplates,
     nlpMemory: snapshot.nlpMemory,
     settings: safeSettings,
@@ -218,34 +292,40 @@ function buildSanitizedDataPayload(snapshot: LedgerSnapshotData): LedgerSnapshot
 }
 
 /**
- * Tạo chuỗi JSON sao lưu ĐỒNG BỘ (format Verify-Then-Parse) ngay trong tick đầu tiên từ In-Memory Read Model
- * (không await Dexie — giữ nguyên Transient User Activation trên Safari iOS!)
+ * Tạo chuỗi JSON sao lưu ĐỒNG BỘ đã ký sẵn SHA-256 chuẩn FIPS 180-4 (format Verify-Then-Parse)
+ * ngay trong tick đầu tiên từ In-Memory Read Model — KHÔNG await -> giữ nguyên Transient User Activation trên Safari iOS!
  */
 export function serializeLedgerBackupSync(
   snapshot: LedgerSnapshotData,
   checksumSha256?: string
-): { filename: string; json: string; payloadRaw: string; file: File } {
+): {
+  filename: string;
+  json: string;
+  payloadRaw: string;
+  checksumSha256: string;
+  file: File;
+} {
   const now = Date.now();
   const payloadRaw = JSON.stringify(buildSanitizedDataPayload(snapshot));
+  const resolvedChecksum = checksumSha256 ?? sha256HexSync(payloadRaw);
 
   const doc = {
     app: 'vibevi-shadow-ledger' as const,
-    schemaVersion: 2 as const,
+    schemaVersion: 3 as const,
     formatVersion: 2 as const,
     exportedAt: now,
     payloadRaw,
-    checksumSha256,
+    checksumSha256: resolvedChecksum,
   };
 
   const json = JSON.stringify(doc, null, 2);
-  const filename = `VibeVi-Ledger-v2-${format(now, 'yyyy-MM-dd-HHmm')}.json`;
+  const filename = `VibeVi-Ledger-v3-${format(now, 'yyyy-MM-dd-HHmm')}.json`;
   const file = new File([json], filename, { type: 'application/json' });
-  return { filename, json, payloadRaw, file };
+  return { filename, json, payloadRaw, checksumSha256: resolvedChecksum, file };
 }
 
 /**
  * Tạo File JSON đã ký SHA-256 trên raw UTF-8 payloadRaw (và tùy chọn mã hóa AES-GCM 256-bit + AAD)
- * để người dùng chia sẻ 1 chạm.
  */
 export async function prepareVerifiedBackupFile(
   snapshot: LedgerSnapshotData,
@@ -257,7 +337,7 @@ export async function prepareVerifiedBackupFile(
 
   const doc = {
     app: 'vibevi-shadow-ledger' as const,
-    schemaVersion: 2 as const,
+    schemaVersion: 3 as const,
     formatVersion: 2 as const,
     exportedAt: now,
     payloadRaw,
@@ -265,7 +345,7 @@ export async function prepareVerifiedBackupFile(
   };
 
   const json = JSON.stringify(doc, null, 2);
-  const filename = `VibeVi-Ledger-v2-${format(now, 'yyyy-MM-dd-HHmm')}.json`;
+  const filename = `VibeVi-Ledger-v3-${format(now, 'yyyy-MM-dd-HHmm')}.json`;
 
   if (passphrase && passphrase.trim().length >= 4) {
     const encrypted = await encryptWithPassphrase(json, passphrase.trim());
@@ -278,8 +358,18 @@ export async function prepareVerifiedBackupFile(
   return new File([json], filename, { type: 'application/json' });
 }
 
-function escapeCsvCell(val: string | number): string {
-  const str = String(val ?? '');
+/**
+ * Escape ô CSV chuẩn RFC 4180 + chống CSV Formula Injection (Excel DDE `= + - @ \t \r`)
+ * nhưng vẫn giữ nguyên số âm hợp lệ (VD: `-35000`) cho cột số tiền!
+ */
+export function escapeCsvCell(val: string | number): string {
+  if (typeof val === 'number') {
+    return Number.isFinite(val) ? String(val) : '0';
+  }
+  let str = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\n\r]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -288,6 +378,7 @@ function escapeCsvCell(val: string | number): string {
 
 /**
  * Tạo File CSV chuẩn UTF-8 BOM (\uFEFF) ĐỒNG BỘ từ In-Memory Read Model (0 await -> share mượt trên Safari!)
+ * Giữ chính xác dấu âm cho `adjustment` âm và chống CSV Formula Injection.
  */
 export function buildCsvFileSync(
   accounts: LedgerAccount[],
@@ -324,13 +415,24 @@ export function buildCsvFileSync(
       ...entry.postings.map((p) => Math.abs(p.amount))
     );
 
+    let signedCsvAmount = primaryAmount;
+    if (entry.kind === 'expense') {
+      signedCsvAmount = -primaryAmount;
+    } else if (entry.kind === 'adjustment') {
+      const walletPosting = entry.postings.find((p) => {
+        const t = accMap.get(p.accountId)?.type;
+        return t === 'asset_wallet' || t === 'asset_envelope';
+      });
+      signedCsvAmount = walletPosting ? walletPosting.amount : primaryAmount;
+    }
+
     return [
       format(d, 'dd/MM/yyyy'),
       format(d, 'HH:mm'),
       entry.budgetCycle,
       entry.kind,
       entry.behavior ?? '',
-      entry.kind === 'expense' ? -primaryAmount : primaryAmount,
+      signedCsvAmount,
       postingsDesc,
       entry.note,
       (entry.tags ?? []).join(' '),
@@ -347,6 +449,7 @@ export function buildCsvFileSync(
 /**
  * Xuất File an toàn trên cả iPhone 13 PWA Standalone lẫn Laptop:
  * - Gọi ĐỒNG BỘ trong tick đầu tiên của onClick để giữ nguyên Transient User Activation trên Safari!
+ * - Tự động fallback tải `<a download>` nếu `navigator.share` ném lỗi!
  */
 export async function shareOrDownloadFileSafe(
   file: File,
@@ -387,14 +490,38 @@ export function isEncryptedBackupText(rawText: string): boolean {
   }
 }
 
+function areEntriesSemanticallyEqual(a: LedgerEntry, b: LedgerEntry): boolean {
+  if (
+    a.kind !== b.kind ||
+    a.behavior !== b.behavior ||
+    a.occurredAt !== b.occurredAt ||
+    a.budgetCycle !== b.budgetCycle ||
+    a.note !== b.note ||
+    a.deletedAt !== b.deletedAt
+  ) {
+    return false;
+  }
+  if (a.postings.length !== b.postings.length) return false;
+  for (let i = 0; i < a.postings.length; i++) {
+    if (
+      a.postings[i].accountId !== b.postings[i].accountId ||
+      a.postings[i].amount !== b.postings[i].amount
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
- * Giai đoạn 1 của Atomic Staging Import — Chuẩn Verify-Then-Parse:
- * Trình tự bất biến: Verify/Decrypt (AEAD + AAD / Raw SHA-256) -> JSON.parse -> Zod.parse -> Invariant Check!
+ * Giai đoạn 1 của Atomic Staging Import — Chuẩn Verify-Then-Parse + Kiểm tra Khóa Ngoại + Phát hiện Xung đột HLC:
+ * Trình tự bất biến: Verify/Decrypt (AEAD + AAD / Raw SHA-256) -> JSON.parse -> Zod.parse -> FK & Invariant Check -> HLC Diff!
  */
 export async function stageBackupImport(params: {
   rawText: string;
   passphrase?: string;
   existingEntries: LedgerEntry[];
+  existingAccounts?: LedgerAccount[];
 }): Promise<StagedImportPreview> {
   let plainText = params.rawText;
   let wasEncrypted = false;
@@ -406,7 +533,6 @@ export async function stageBackupImport(params: {
       throw new Error('ENCRYPTED_NEEDS_PASSPHRASE');
     }
     const header = EncryptedEnvelopeHeaderSchema.parse(JSON.parse(plainText));
-    // Giải mã AEAD + AAD xác thực toàn vẹn cả tiêu đề lẫn ciphertext TRƯỚC KHI parse dữ liệu!
     plainText = await decryptWithPassphrase(header, params.passphrase);
     checksumVerified = true;
   }
@@ -421,7 +547,6 @@ export async function stageBackupImport(params: {
   let exportedAt = Date.now();
   let rawDataObj: unknown;
 
-  // Nhánh chuẩn v2.1+: Verify SHA-256 trên đúng chuỗi UTF-8 `payloadRaw` TRƯỚC khi parse JSON & Zod!
   const rawEnvelopeResult = RawPayloadEnvelopeSchema.safeParse(parsedOuter);
   if (rawEnvelopeResult.success) {
     const env = rawEnvelopeResult.data;
@@ -443,7 +568,6 @@ export async function stageBackupImport(params: {
       throw new Error('Nội dung payloadRaw không phải JSON hợp lệ');
     }
   } else {
-    // Nhánh tương thích ngược cho file v2.0 cũ dạng `{ app, schemaVersion: 2, data }`
     const legacyEnv = LegacyDataEnvelopeSchema.parse(parsedOuter);
     exportedAt = legacyEnv.exportedAt;
 
@@ -459,20 +583,53 @@ export async function stageBackupImport(params: {
     rawDataObj = legacyEnv.data;
   }
 
-  // Chỉ sau khi xác thực mật mã/SHA-256 thành công 100% mới chạy Zod schema validation!
   const parsedData = BackupDataSchema.parse(rawDataObj);
 
-  // Kiểm tra bất biến kế toán kép (sum postings === 0) cho 100% bản ghi nhập vào
-  for (const entry of parsedData.entries) {
-    assertLedgerEntryInvariant(entry as LedgerEntry);
+  // Gom eventBudgets từ cả collection v3 mới lẫn settings.eventBudgets của file v2.1 cũ
+  const legacyEmbeddedEvents = Array.isArray(parsedData.settings?.eventBudgets)
+    ? (parsedData.settings?.eventBudgets as EventBudget[])
+    : [];
+  const mergedIncomingEvents =
+    parsedData.eventBudgets.length > 0
+      ? (parsedData.eventBudgets as EventBudget[])
+      : legacyEmbeddedEvents;
+
+  // KIỂM TRA KHÓA NGOẠI (Referential Integrity):
+  // Mọi posting.accountId phải tồn tại trong danh sách tài khoản của file backup (hoặc DB đang có)
+  const validAccountMap = new Map<string, LedgerAccount>();
+  for (const acc of params.existingAccounts ?? []) {
+    validAccountMap.set(acc.id, acc);
+  }
+  for (const acc of parsedData.accounts as LedgerAccount[]) {
+    validAccountMap.set(acc.id, acc);
   }
 
-  const existingIds = new Set(params.existingEntries.map((e) => e.id));
+  for (const entry of parsedData.entries) {
+    assertLedgerEntryInvariant(entry as LedgerEntry, validAccountMap);
+  }
+
+  const existingById = new Map(params.existingEntries.map((e) => [e.id, e]));
   let newOnMerge = 0;
   let updatedOnMerge = 0;
-  for (const inc of parsedData.entries) {
-    if (existingIds.has(inc.id)) updatedOnMerge += 1;
-    else newOnMerge += 1;
+  const conflicts: EntryImportConflict[] = [];
+
+  for (const incRaw of parsedData.entries) {
+    const inc = incRaw as LedgerEntry;
+    const local = existingById.get(inc.id);
+    if (!local) {
+      newOnMerge += 1;
+    } else {
+      updatedOnMerge += 1;
+      if (!areEntriesSemanticallyEqual(local, inc)) {
+        const cmp = compareHlc(inc.hlc, local.hlc, inc.updatedAt, local.updatedAt);
+        conflicts.push({
+          entryId: inc.id,
+          local,
+          incoming: inc,
+          recommended: cmp >= 0 ? 'use_incoming' : 'keep_local',
+        });
+      }
+    }
   }
 
   return {
@@ -485,31 +642,34 @@ export async function stageBackupImport(params: {
       .length,
     newEntriesOnMerge: newOnMerge,
     updatedEntriesOnMerge: updatedOnMerge,
+    conflicts,
     data: {
       accounts: parsedData.accounts as LedgerAccount[],
       entries: parsedData.entries as LedgerEntry[],
       recurringBills: parsedData.recurringBills as RecurringBill[],
+      eventBudgets: mergedIncomingEvents,
       quickTemplates: parsedData.quickTemplates as QuickTemplate[],
       nlpMemory: parsedData.nlpMemory as NlpMemoryRecord[],
-      settings: parsedData.settings as Partial<UserSettings> | undefined,
+      settings: sanitizeStructuralSettings(parsedData.settings),
     },
   };
 }
 
 /**
- * Giai đoạn 2 của Atomic Staging Import:
+ * Giai đoạn 2 của Atomic Staging Import (HLC Merge + Conflict Resolution + Zero DeviceConfig Overwrite):
  * 1. Lưu snapshot dự phòng `pre_import_rollback`
- * 2. Thực thi Merge (gộp theo UUID) hoặc Replace All trong ĐÚNG 1 db.transaction('rw', ...)
- *    (nếu có bất kỳ lỗi nào giữa chừng, IndexedDB tự động rollback 100% ACID!)
+ * 2. Thực thi Merge theo HLC (có tôn trọng lựa chọn xung đột của user) hoặc Replace All trong ĐÚNG 1 Dexie `rw` transaction
+ * 3. TUYỆT ĐỐI KHÔNG ghi đè `db.deviceConfig` (`pinHash`, `biometricEnabled`, `theme`, `privacyMode`, `geminiApiKey`)!
  */
 export async function commitStagedImport(params: {
   tenant: DbTenant;
   staged: StagedImportPreview;
   mode: 'merge' | 'replace';
-  /** Hook kiểm thử tùy chọn để mô phỏng lỗi giữa transaction và xác minh ACID rollback */
+  conflictResolutions?: Record<string, ConflictChoice>;
   onBeforeCommitHook?: () => void;
 }): Promise<void> {
-  const { tenant, staged, mode, onBeforeCommitHook } = params;
+  const { tenant, staged, mode, conflictResolutions = {}, onBeforeCommitHook } =
+    params;
   const db = getTenantDb(tenant);
 
   await db.transaction(
@@ -518,9 +678,11 @@ export async function commitStagedImport(params: {
       db.accounts,
       db.entries,
       db.recurringBills,
+      db.eventBudgets,
       db.quickTemplates,
       db.nlpMemory,
       db.settings,
+      db.deviceConfig,
       db.snapshots,
     ],
     async () => {
@@ -528,16 +690,20 @@ export async function commitStagedImport(params: {
         prevAccounts,
         prevEntries,
         prevBills,
+        prevEvents,
         prevTemplates,
         prevMemory,
         prevSettings,
+        deviceCfg,
       ] = await Promise.all([
         db.accounts.toArray(),
         db.entries.toArray(),
         db.recurringBills.toArray(),
+        db.eventBudgets.toArray(),
         db.quickTemplates.toArray(),
         db.nlpMemory.toArray(),
         db.settings.get('default'),
+        db.deviceConfig.get('device'),
       ]);
 
       await db.snapshots.put({
@@ -548,41 +714,204 @@ export async function commitStagedImport(params: {
           accounts: prevAccounts,
           entries: prevEntries,
           recurringBills: prevBills,
+          eventBudgets: prevEvents,
           quickTemplates: prevTemplates,
           nlpMemory: prevMemory,
           settings: prevSettings,
         }),
       });
 
+      const deviceId = deviceCfg?.deviceId ?? 'local';
+      let mergedLastHlc = prevSettings?.lastHlc;
+
       if (mode === 'replace') {
         await Promise.all([
           db.accounts.clear(),
           db.entries.clear(),
           db.recurringBills.clear(),
+          db.eventBudgets.clear(),
           db.quickTemplates.clear(),
           db.nlpMemory.clear(),
         ]);
-      }
 
-      await db.accounts.bulkPut(staged.data.accounts);
-      await db.entries.bulkPut(staged.data.entries);
-      if (staged.data.recurringBills.length > 0) {
-        await db.recurringBills.bulkPut(staged.data.recurringBills);
-      }
-      if (staged.data.quickTemplates.length > 0) {
-        await db.quickTemplates.bulkPut(staged.data.quickTemplates);
-      }
-      if (staged.data.nlpMemory.length > 0) {
-        await db.nlpMemory.bulkPut(staged.data.nlpMemory);
-      }
+        await db.accounts.bulkPut(staged.data.accounts);
+        await db.entries.bulkPut(staged.data.entries);
+        if (staged.data.recurringBills.length > 0) {
+          await db.recurringBills.bulkPut(staged.data.recurringBills);
+        }
+        if ((staged.data.eventBudgets ?? []).length > 0) {
+          await db.eventBudgets.bulkPut(staged.data.eventBudgets ?? []);
+        }
+        if (staged.data.quickTemplates.length > 0) {
+          await db.quickTemplates.bulkPut(staged.data.quickTemplates);
+        }
+        if (staged.data.nlpMemory.length > 0) {
+          await db.nlpMemory.bulkPut(staged.data.nlpMemory);
+        }
 
-      if (mode === 'replace' && staged.data.settings && prevSettings) {
-        await db.settings.put({
-          ...prevSettings,
-          ...staged.data.settings,
-          id: 'default',
-          geminiApiKey: prevSettings.geminiApiKey,
-        });
+        const activeImported = staged.data.entries.filter((e) => e.deletedAt === null);
+        const computedEpoch =
+          activeImported.length > 0
+            ? activeImported.reduce(
+                (min, e) => (e.occurredAt < min ? e.occurredAt : min),
+                Number.POSITIVE_INFINITY
+              )
+            : undefined;
+
+        if (prevSettings) {
+          mergedLastHlc = receiveHlc(
+            mergedLastHlc,
+            staged.data.settings?.lastHlc,
+            deviceId
+          );
+          await db.settings.put({
+            ...prevSettings,
+            ...(staged.data.settings ?? {}),
+            id: 'default',
+            ledgerEpoch: staged.data.settings?.ledgerEpoch ?? computedEpoch,
+            lastHlc: mergedLastHlc,
+            updatedAt: Date.now(),
+          });
+        }
+      } else {
+        // === CHẾ ĐỘ MERGE THEO HLC + GIẢI QUYẾT XUNG ĐỘT TƯỜNG MINH ===
+        const prevAccMap = new Map(prevAccounts.map((a) => [a.id, a]));
+        const accountsToPut: LedgerAccount[] = [];
+        for (const incAcc of staged.data.accounts) {
+          const curAcc = prevAccMap.get(incAcc.id);
+          if (
+            !curAcc ||
+            compareHlc(
+              incAcc.hlc,
+              curAcc.hlc,
+              incAcc.updatedAt ?? incAcc.createdAt,
+              curAcc.updatedAt ?? curAcc.createdAt
+            ) >= 0
+          ) {
+            accountsToPut.push(incAcc);
+          }
+        }
+        if (accountsToPut.length > 0) {
+          await db.accounts.bulkPut(accountsToPut);
+        }
+
+        const prevEntryMap = new Map(prevEntries.map((e) => [e.id, e]));
+        const entriesToPut: LedgerEntry[] = [];
+        for (const incEntry of staged.data.entries) {
+          if (incEntry.hlc) {
+            mergedLastHlc = receiveHlc(mergedLastHlc, incEntry.hlc, deviceId);
+          }
+          const curEntry = prevEntryMap.get(incEntry.id);
+          if (!curEntry) {
+            entriesToPut.push(incEntry);
+            continue;
+          }
+          const choice = conflictResolutions[incEntry.id] ?? 'hlc_auto';
+          if (choice === 'keep_local') continue;
+          if (choice === 'use_incoming') {
+            entriesToPut.push(incEntry);
+            continue;
+          }
+          const cmp = compareHlc(
+            incEntry.hlc,
+            curEntry.hlc,
+            incEntry.updatedAt,
+            curEntry.updatedAt
+          );
+          if (cmp > 0) {
+            entriesToPut.push(incEntry);
+          }
+        }
+        if (entriesToPut.length > 0) {
+          await db.entries.bulkPut(entriesToPut);
+        }
+
+        // Gộp RecurringBills theo HLC / updatedAt
+        const prevBillMap = new Map(prevBills.map((b) => [b.id, b]));
+        const billsToPut: RecurringBill[] = [];
+        for (const incBill of staged.data.recurringBills) {
+          const cur = prevBillMap.get(incBill.id);
+          if (
+            !cur ||
+            compareHlc(
+              incBill.hlc,
+              cur.hlc,
+              incBill.updatedAt ?? 0,
+              cur.updatedAt ?? 0
+            ) >= 0
+          ) {
+            billsToPut.push(incBill);
+          }
+        }
+        if (billsToPut.length > 0) {
+          await db.recurringBills.bulkPut(billsToPut);
+        }
+
+        // Gộp EventBudgets (Normalized Collection) theo HLC / updatedAt
+        const prevEvtMap = new Map(prevEvents.map((ev) => [ev.id, ev]));
+        const eventsToPut: EventBudget[] = [];
+        for (const incEv of staged.data.eventBudgets ?? []) {
+          const cur = prevEvtMap.get(incEv.id);
+          if (
+            !cur ||
+            compareHlc(
+              incEv.hlc,
+              cur.hlc,
+              incEv.updatedAt ?? incEv.createdAt,
+              cur.updatedAt ?? cur.createdAt
+            ) >= 0
+          ) {
+            eventsToPut.push({
+              ...incEv,
+              excludeFromMonthlyAnalytics:
+                incEv.excludeFromMonthlyAnalytics ?? true,
+              deletedAt: incEv.deletedAt ?? null,
+            });
+          }
+        }
+        if (eventsToPut.length > 0) {
+          await db.eventBudgets.bulkPut(eventsToPut);
+        }
+
+        if (staged.data.quickTemplates.length > 0) {
+          await db.quickTemplates.bulkPut(staged.data.quickTemplates);
+        }
+        if (staged.data.nlpMemory.length > 0) {
+          await db.nlpMemory.bulkPut(staged.data.nlpMemory);
+        }
+
+        // Cập nhật lại ledgerEpoch = min(epoch cũ, giao dịch mới nhất) & đồng bộ HLC
+        const allMergedEntries = await db.entries.toArray();
+        const activeMerged = allMergedEntries.filter((e) => e.deletedAt === null);
+        const minOccurred =
+          activeMerged.length > 0
+            ? activeMerged.reduce(
+                (min, e) => (e.occurredAt < min ? e.occurredAt : min),
+                Number.POSITIVE_INFINITY
+              )
+            : undefined;
+
+        if (prevSettings) {
+          const nextEpoch =
+            prevSettings.ledgerEpoch !== undefined && minOccurred !== undefined
+              ? Math.min(prevSettings.ledgerEpoch, minOccurred)
+              : (prevSettings.ledgerEpoch ?? minOccurred);
+
+          mergedLastHlc = receiveHlc(
+            mergedLastHlc,
+            staged.data.settings?.lastHlc,
+            deviceId
+          );
+          await db.settings.put({
+            ...prevSettings,
+            ledgerEpoch: nextEpoch,
+            paydayTemplate:
+              prevSettings.paydayTemplate ??
+              staged.data.settings?.paydayTemplate,
+            lastHlc: mergedLastHlc,
+            updatedAt: Date.now(),
+          });
+        }
       }
 
       onBeforeCommitHook?.();

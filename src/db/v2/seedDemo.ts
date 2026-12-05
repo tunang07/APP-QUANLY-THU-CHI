@@ -22,6 +22,7 @@ import {
 } from '@/domain/ledger/builders';
 import type {
   CashflowBehavior,
+  EventBudget,
   LedgerAccount,
   LedgerEntry,
   QuickTemplate,
@@ -29,6 +30,7 @@ import type {
 } from '@/domain/ledger/types';
 import { demoDb } from './database';
 import {
+  createDefaultDeviceConfig,
   createDefaultLedgerAccounts,
   DEFAULT_USER_SETTINGS,
 } from './presets';
@@ -46,11 +48,7 @@ function makeTs(
 
 /**
  * Tạo lại sạch sẽ Sandbox `vibevidb_demo` theo chân dung Người đi làm nhận lương
- * dùng 2 ngân hàng chính VietinBank & Agribank:
- * - Bất biến sum(postings) === 0 trên 100% giao dịch
- * - Bao gồm: Phân bổ Lương 1 chạm (Payday Allocation đa ví/hũ), Tách nhiều danh mục siêu thị,
- *   Hoàn tiền (refund), Chia hóa đơn nhóm đồng nghiệp, Dư nợ sao kê Thẻ tín dụng, và Ngân sách sự kiện #Tag.
- * - TUYỆT ĐỐI KHÔNG ĐỤNG TỚI `vibevidb_prod`!
+ * dùng 2 ngân hàng chính VietinBank & Agribank (TUYỆT ĐỐI KHÔNG ĐỤNG TỚI `vibevidb_prod`!)
  */
 export async function rebuildDemoSandboxDatabase(): Promise<{
   entryCount: number;
@@ -65,15 +63,25 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
   const currCycle = format(now, 'yyyy-MM');
   const prevCycle = format(prevMonthStart, 'yyyy-MM');
 
-  const baseAccounts = createDefaultLedgerAccounts(
-    now.getTime() - 86_400_000 * 65
-  ).map((acc) =>
-    acc.id === 'wallet_postpaid'
-      ? { ...acc, statementBalance: 450_000, statementDay: 10 }
-      : acc
-  );
+  const baseAccounts: LedgerAccount[] = [
+    ...createDefaultLedgerAccounts(now.getTime() - 86_400_000 * 65),
+    {
+      id: 'wallet_postpaid',
+      name: 'Thẻ tín dụng',
+      type: 'asset_wallet',
+      walletSubType: 'credit',
+      bankCode: 'CREDIT_CARD',
+      creditLimit: 15_000_000,
+      statementDay: 10,
+      statementBalance: 450_000,
+      color: '#BE185D',
+      icon: '💳',
+      sortOrder: 5,
+      createdAt: now.getTime() - 86_400_000 * 65,
+      archivedAt: null,
+    },
+  ];
 
-  // Hũ tích lũy gắn trực tiếp vào VietinBank & Agribank (asset_envelope -> parentWalletId)
   const demoEnvelopes: LedgerAccount[] = [
     {
       id: 'env_emergency',
@@ -116,7 +124,6 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     },
   ];
 
-  // Tài khoản đối tác sổ nợ (receivable & payable)
   const demoCounterparties: LedgerAccount[] = [
     {
       id: 'recv_minh',
@@ -154,7 +161,6 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     }
   };
 
-  // Số dư đầu kỳ 2 tháng trước trên VietinBank, Agribank, MoMo & Tiền mặt
   const openTs = makeTs(prevMonthStart, 1, 7, 0);
   pushSafe(
     buildAdjustmentEntry({
@@ -197,7 +203,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     })
   );
 
-  // Chuyển tiền khoanh vào các Hũ tiết kiệm từ VietinBank & Agribank
+  // Khoanh hũ tích lũy
   pushSafe(
     buildTransferEntry({
       amount: 8_000_000,
@@ -206,6 +212,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       occurredAt: makeTs(prevMonthStart, 1, 8, 0),
       budgetCycle: prevCycle,
       note: 'Khoanh Quỹ dự phòng từ VietinBank',
+      isEnvelopeTransfer: true,
     })
   );
   pushSafe(
@@ -216,6 +223,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       occurredAt: makeTs(prevMonthStart, 1, 8, 5),
       budgetCycle: prevCycle,
       note: 'Khoanh Quỹ du lịch từ Agribank',
+      isEnvelopeTransfer: true,
     })
   );
   pushSafe(
@@ -226,19 +234,20 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       occurredAt: makeTs(prevMonthStart, 1, 8, 10),
       budgetCycle: prevCycle,
       note: 'Khoanh Quỹ thiết bị từ VietinBank',
+      isEnvelopeTransfer: true,
     })
   );
 
   // === THÁNG TRƯỚC ===
   pushSafe(
     buildPaydayAllocationEntry({
-      totalSalary: 15_000_000,
+      totalSalary: 18_000_000,
       incomeCategoryAccountId: 'cat_parttime',
       primaryWalletAccountId: 'wallet_vtb',
       allocations: [
-        { targetAccountId: 'env_emergency', amount: 2_000_000 },
-        { targetAccountId: 'env_upgrade', amount: 1_000_000 },
-        { targetAccountId: 'wallet_agb', amount: 4_000_000 },
+        { targetAccountId: 'env_emergency', amount: 2_500_000 },
+        { targetAccountId: 'env_upgrade', amount: 1_500_000 },
+        { targetAccountId: 'wallet_agb', amount: 5_000_000 },
       ],
       occurredAt: makeTs(prevMonthStart, 1, 9, 0),
       budgetCycle: prevCycle,
@@ -266,6 +275,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       budgetCycle: prevCycle,
       note: 'Tiền thuê nhà + dịch vụ tháng trước',
       tags: ['#codinh'],
+      recurringBillId: 'bill_rent',
     })
   );
 
@@ -278,18 +288,19 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     b: CashflowBehavior;
     note: string;
     tags?: string[];
+    billId?: string;
   }> = [
     { day: 2, hour: 12, amt: 55_000, w: 'wallet_agb', c: 'cat_food', b: 'discretionary', note: 'Cơm trưa văn phòng' },
     { day: 3, hour: 8, amt: 45_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Highlands PhinDi đầu tuần' },
     { day: 5, hour: 17, amt: 85_000, w: 'wallet_agb', c: 'cat_transport', b: 'discretionary', note: 'Đổ xăng RON 95-III đầy bình' },
-    { day: 7, hour: 9, amt: 150_000, w: 'wallet_momo', c: 'cat_telecom', b: 'fixed', note: 'Gói 4G Viettel & iCloud' },
+    { day: 7, hour: 9, amt: 150_000, w: 'wallet_momo', c: 'cat_telecom', b: 'fixed', note: 'Gói 4G Viettel & iCloud', billId: 'bill_telecom' },
     { day: 9, hour: 19, amt: 450_000, w: 'wallet_postpaid', c: 'cat_shopping', b: 'discretionary', note: 'Áo sơ mi công sở Shopee' },
     { day: 12, hour: 12, amt: 60_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Bún bò Huế trưa' },
     { day: 15, hour: 20, amt: 280_000, w: 'wallet_agb', c: 'cat_entertainment', b: 'discretionary', note: 'Xem phim CGV cuối tuần' },
-    { day: 18, hour: 18, amt: 520_000, w: 'wallet_agb', c: 'cat_health', b: 'irregular', note: 'Gia hạn thẻ tập Gym tháng' },
+    { day: 18, hour: 18, amt: 500_000, w: 'wallet_agb', c: 'cat_health', b: 'fixed', note: 'Gia hạn thẻ tập Gym tháng', billId: 'bill_gym' },
     { day: 21, hour: 14, amt: 49_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Phúc Long trà đào cam sả' },
     { day: 24, hour: 19, amt: 360_000, w: 'wallet_vtb', c: 'cat_food', b: 'discretionary', note: 'Liên hoan team dự án' },
-    { day: 26, hour: 11, amt: 780_000, w: 'wallet_agb', c: 'cat_housing', b: 'fixed', note: 'Đóng tiền điện nước tháng trước' },
+    { day: 26, hour: 11, amt: 800_000, w: 'wallet_agb', c: 'cat_housing', b: 'fixed', note: 'Đóng tiền điện nước tháng trước', billId: 'bill_electric' },
   ];
 
   for (const item of prevExpenses) {
@@ -303,6 +314,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
         budgetCycle: prevCycle,
         note: item.note,
         tags: item.tags,
+        recurringBillId: item.billId,
       })
     );
   }
@@ -322,13 +334,13 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
   // === THÁNG HIỆN TẠI ===
   pushSafe(
     buildPaydayAllocationEntry({
-      totalSalary: 15_000_000,
+      totalSalary: 18_000_000,
       incomeCategoryAccountId: 'cat_parttime',
       primaryWalletAccountId: 'wallet_vtb',
       allocations: [
-        { targetAccountId: 'env_emergency', amount: 2_500_000 },
-        { targetAccountId: 'env_travel', amount: 1_000_000 },
-        { targetAccountId: 'wallet_agb', amount: 4_500_000 },
+        { targetAccountId: 'env_emergency', amount: 3_000_000 },
+        { targetAccountId: 'env_travel', amount: 1_500_000 },
+        { targetAccountId: 'wallet_agb', amount: 5_000_000 },
       ],
       occurredAt: makeTs(currMonthStart, 1, 8, 30),
       budgetCycle: currCycle,
@@ -347,11 +359,11 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
         budgetCycle: currCycle,
         note: 'Tiền thuê nhà tháng này (VietinBank)',
         tags: ['#codinh'],
+        recurringBillId: 'bill_rent',
       })
     );
   }
 
-  // Minh họa Giao dịch Tách Nhiều Danh Mục (Siêu thị WinMart 450k -> 3 danh mục trong 1 bút toán!)
   if (todayDay >= 3) {
     pushSafe(
       buildMultiCategoryExpenseEntry({
@@ -370,7 +382,6 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     );
   }
 
-  // Minh họa Chia hóa đơn đồng nghiệp (1 LedgerEntry đa bút toán!)
   if (todayDay >= 4) {
     pushSafe(
       buildSplitBillEntry({
@@ -439,7 +450,9 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
   for (const item of currExpenses) {
     if (item.day <= todayDay) {
       const safeHour =
-        item.day === todayDay ? Math.min(item.hour, Math.max(0, now.getHours() - 1)) : item.hour;
+        item.day === todayDay
+          ? Math.min(item.hour, Math.max(0, now.getHours() - 1))
+          : item.hour;
       pushSafe(
         buildExpenseEntry({
           amount: item.amt,
@@ -464,9 +477,9 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       walletAccountId: 'wallet_vtb',
       behavior: 'fixed',
       dayOfMonth: 2,
-      lastPaidCycle: todayDay >= 2 ? currCycle : prevCycle,
       isActive: true,
       archivedAt: null,
+      deletedAt: null,
     },
     {
       id: 'bill_electric',
@@ -476,9 +489,9 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       walletAccountId: 'wallet_agb',
       behavior: 'fixed',
       dayOfMonth: 12,
-      lastPaidCycle: prevCycle,
       isActive: true,
       archivedAt: null,
+      deletedAt: null,
     },
     {
       id: 'bill_telecom',
@@ -488,9 +501,9 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       walletAccountId: 'wallet_momo',
       behavior: 'fixed',
       dayOfMonth: 7,
-      lastPaidCycle: prevCycle,
       isActive: true,
       archivedAt: null,
+      deletedAt: null,
     },
     {
       id: 'bill_gym',
@@ -500,9 +513,25 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       walletAccountId: 'wallet_agb',
       behavior: 'fixed',
       dayOfMonth: 18,
-      lastPaidCycle: prevCycle,
       isActive: true,
       archivedAt: null,
+      deletedAt: null,
+    },
+  ];
+
+  const demoEventBudgets: EventBudget[] = [
+    {
+      id: 'evt_dulich',
+      tag: '#dulich',
+      name: 'Du lịch cuối năm',
+      targetBudget: 3_000_000,
+      icon: '✈️',
+      color: '#6366F1',
+      excludeFromMonthlyAnalytics: true,
+      createdAt: openTs,
+      updatedAt: openTs,
+      archivedAt: null,
+      deletedAt: null,
     },
   ];
 
@@ -567,8 +596,10 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       demoDb.accounts,
       demoDb.entries,
       demoDb.recurringBills,
+      demoDb.eventBudgets,
       demoDb.quickTemplates,
       demoDb.settings,
+      demoDb.deviceConfig,
     ],
     async () => {
       await demoDb.accounts.bulkPut([
@@ -578,24 +609,25 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       ]);
       await demoDb.entries.bulkPut(entries);
       await demoDb.recurringBills.bulkPut(demoBills);
+      await demoDb.eventBudgets.bulkPut(demoEventBudgets);
       await demoDb.quickTemplates.bulkPut(demoTemplates);
       await demoDb.settings.put({
         ...DEFAULT_USER_SETTINGS,
-        monthlyBudget: 8_500_000,
+        monthlyBudget: 10_000_000,
         ledgerEpoch: openTs,
-        eventBudgets: [
-          {
-            id: 'evt_dulich',
-            tag: '#dulich',
-            name: 'Du lịch cuối năm',
-            targetBudget: 3_000_000,
-            icon: '✈️',
-            color: '#6366F1',
-            createdAt: openTs,
-            archivedAt: null,
-          },
-        ],
+        onboardingCompleted: true,
+        paydayTemplate: {
+          primaryWalletId: 'wallet_vtb',
+          incomeCategoryAccountId: 'cat_parttime',
+          allocations: [
+            { targetAccountId: 'env_emergency', mode: 'percent', value: 15 },
+            { targetAccountId: 'env_travel', mode: 'fixed', value: 1_500_000 },
+            { targetAccountId: 'wallet_agb', mode: 'fixed', value: 5_000_000 },
+          ],
+          defaultNote: 'Lương chính hằng tháng (VietinBank → Hũ & Agribank)',
+        },
       });
+      await demoDb.deviceConfig.put(createDefaultDeviceConfig());
     }
   );
 

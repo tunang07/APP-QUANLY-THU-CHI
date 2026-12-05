@@ -1,15 +1,20 @@
+import { createDeviceId } from '@/domain/ledger/hlc';
 import {
   SYSTEM_EQUITY_ADJUSTMENT_ID,
   SYSTEM_EQUITY_OPENING_ID,
   type CashflowBehavior,
+  type DeviceLocalConfig,
   type LedgerAccount,
   type UserSettings,
   type WalletSubType,
 } from '@/domain/ledger/types';
 
+/**
+ * Danh mục Ví ảo thuần túy cho Sổ cái phản chiếu cá nhân (0 QR / 0 BIN / 0 tích hợp ngân hàng phức tạp).
+ * Ưu tiên tuyệt đối VietinBank (#005AAB) và Agribank (#AE1C3F) làm 2 tài khoản chính.
+ */
 export interface VietnamBankPreset {
   code: string;
-  bin?: string; // Mã BIN 6 số chuẩn Napas 247 (dùng kiểm tra VietQR & EMVCo tùy chọn)
   shortName: string;
   fullName: string;
   walletSubType: WalletSubType;
@@ -19,31 +24,40 @@ export interface VietnamBankPreset {
    * Bí danh riêng cho NLP (TUYỆT ĐỐI KHÔNG chứa từ chung chung như "ví", "tiền", "thẻ"!)
    */
   nlpAliases: string[];
-  vietQrSupported: boolean;
 }
 
 export const VIETNAM_BANK_REGISTRY: VietnamBankPreset[] = [
   {
     code: 'VTB',
-    bin: '970415',
     shortName: 'VietinBank',
     fullName: 'Ngân hàng Công thương VN (VietinBank)',
     walletSubType: 'bank',
     color: '#005AAB',
     icon: '🔵',
-    nlpAliases: ['vietinbank', 'viettinbank', 'vietin', 'viettin', 'vtb', 'ipay'],
-    vietQrSupported: true,
+    nlpAliases: [
+      'vietinbank',
+      'viettinbank',
+      'vietin',
+      'viettin',
+      'vtb',
+      'ipay',
+      'ngân hàng công thương',
+    ],
   },
   {
     code: 'AGB',
-    bin: '970405',
     shortName: 'Agribank',
     fullName: 'Ngân hàng Nông nghiệp & PTNT (Agribank)',
     walletSubType: 'bank',
     color: '#AE1C3F',
     icon: '🌾',
-    nlpAliases: ['agribank', 'agri', 'agb', 'agribank plus'],
-    vietQrSupported: true,
+    nlpAliases: [
+      'agribank',
+      'agri',
+      'agb',
+      'agribank plus',
+      'ngân hàng nông nghiệp',
+    ],
   },
   {
     code: 'CASH',
@@ -53,7 +67,6 @@ export const VIETNAM_BANK_REGISTRY: VietnamBankPreset[] = [
     color: '#10B981',
     icon: '💵',
     nlpAliases: ['tiền mặt', 'tien mat', 'cash'],
-    vietQrSupported: false,
   },
   {
     code: 'MOMO',
@@ -63,95 +76,78 @@ export const VIETNAM_BANK_REGISTRY: VietnamBankPreset[] = [
     color: '#EC4899',
     icon: '🦄',
     nlpAliases: ['momo', 'ví momo'],
-    vietQrSupported: false,
   },
   {
     code: 'VCB',
-    bin: '970436',
     shortName: 'Vietcombank',
     fullName: 'Ngân hàng Ngoại thương VN (VCB)',
     walletSubType: 'bank',
     color: '#059669',
     icon: '🏛️',
     nlpAliases: ['vcb', 'vietcombank'],
-    vietQrSupported: true,
   },
   {
     code: 'MB',
-    bin: '970422',
     shortName: 'MB Bank',
     fullName: 'Ngân hàng Quân Đội (MB)',
     walletSubType: 'bank',
     color: '#2563EB',
     icon: '🏦',
     nlpAliases: ['mb', 'mbbank', 'mb bank', 'quân đội'],
-    vietQrSupported: true,
   },
   {
     code: 'TCB',
-    bin: '970407',
     shortName: 'Techcombank',
     fullName: 'Ngân hàng Kỹ thương VN (TCB)',
     walletSubType: 'bank',
     color: '#DC2626',
     icon: '💳',
     nlpAliases: ['tcb', 'techcombank', 'techcom'],
-    vietQrSupported: true,
   },
   {
     code: 'TPB',
-    bin: '970423',
     shortName: 'TPBank',
     fullName: 'Ngân hàng Tiên Phong (TPBank)',
     walletSubType: 'bank',
     color: '#7C3AED',
     icon: '🟣',
     nlpAliases: ['tpb', 'tpbank', 'tiên phong'],
-    vietQrSupported: true,
   },
   {
     code: 'BIDV',
-    bin: '970418',
     shortName: 'BIDV',
     fullName: 'Ngân hàng Đầu tư & Phát triển',
     walletSubType: 'bank',
     color: '#0284C7',
     icon: '🏦',
     nlpAliases: ['bidv', 'smartbanking'],
-    vietQrSupported: true,
   },
   {
     code: 'ACB',
-    bin: '970416',
     shortName: 'ACB',
     fullName: 'Ngân hàng Á Châu (ACB)',
     walletSubType: 'bank',
     color: '#3B82F6',
     icon: '💠',
     nlpAliases: ['acb', 'á châu'],
-    vietQrSupported: true,
   },
   {
     code: 'VPB',
-    bin: '970432',
     shortName: 'VPBank',
     fullName: 'Ngân hàng Việt Nam Thịnh Vượng',
     walletSubType: 'bank',
     color: '#16A34A',
     icon: '🟢',
     nlpAliases: ['vpb', 'vpbank'],
-    vietQrSupported: true,
   },
   {
     code: 'TIMO',
-    bin: '970454',
     shortName: 'Timo',
     fullName: 'Ngân hàng số Timo (BVBank)',
     walletSubType: 'bank',
     color: '#A855F7',
     icon: '⚡',
     nlpAliases: ['timo', 'bvbank'],
-    vietQrSupported: true,
   },
   {
     code: 'ZALOPAY',
@@ -161,7 +157,6 @@ export const VIETNAM_BANK_REGISTRY: VietnamBankPreset[] = [
     color: '#0EA5E9',
     icon: '💙',
     nlpAliases: ['zalopay', 'zalo pay', 'zlp'],
-    vietQrSupported: false,
   },
   {
     code: 'SHOPEEPAY',
@@ -171,17 +166,15 @@ export const VIETNAM_BANK_REGISTRY: VietnamBankPreset[] = [
     color: '#F97316',
     icon: '🧡',
     nlpAliases: ['shopeepay', 'spp'],
-    vietQrSupported: false,
   },
   {
-    code: 'MOMO_POSTPAID',
-    shortName: 'Thẻ tín dụng / Trả sau',
-    fullName: 'Thẻ tín dụng & Ví Trả Sau',
+    code: 'CREDIT_CARD',
+    shortName: 'Thẻ tín dụng',
+    fullName: 'Thẻ tín dụng / Ví Trả Sau',
     walletSubType: 'credit',
     color: '#BE185D',
     icon: '💳',
     nlpAliases: ['ví trả sau', 'momo trả sau', 'trả sau', 'thẻ tín dụng', 'credit'],
-    vietQrSupported: false,
   },
   {
     code: 'SPAYLATER',
@@ -191,64 +184,8 @@ export const VIETNAM_BANK_REGISTRY: VietnamBankPreset[] = [
     color: '#EA580C',
     icon: '🧾',
     nlpAliases: ['spaylater', 'spay'],
-    vietQrSupported: false,
   },
 ];
-
-/**
- * Thuật toán kiểm tra CRC-16/CCITT-FALSE chuẩn EMVCo cho chuỗi VietQR Napas247
- */
-export function computeCrc16CcittFalse(payload: string): string {
-  let crc = 0xffff;
-  for (let i = 0; i < payload.length; i++) {
-    crc ^= payload.charCodeAt(i) << 8;
-    for (let j = 0; j < 8; j++) {
-      if ((crc & 0x8000) !== 0) {
-        crc = ((crc << 1) ^ 0x1021) & 0xffff;
-      } else {
-        crc = (crc << 1) & 0xffff;
-      }
-    }
-  }
-  return crc.toString(16).toUpperCase().padStart(4, '0');
-}
-
-function tlv(tag: string, value: string): string {
-  return `${tag}${String(value.length).padStart(2, '0')}${value}`;
-}
-
-/**
- * Xây dựng & tự kiểm chứng chuỗi dữ liệu EMVCo VietQR Napas247 + CRC-16 trước khi xuất ảnh QR
- */
-export function buildVerifiedVietQrPayload(params: {
-  bankBin: string;
-  accountNo: string;
-  amount: number;
-  addInfo: string;
-}): { payload: string; crc: string; isValid: boolean } {
-  const { bankBin, accountNo, amount, addInfo } = params;
-  const cleanAcc = accountNo.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(bankBin) || !/^[A-Za-z0-9]{4,20}$/.test(cleanAcc)) {
-    return { payload: '', crc: '', isValid: false };
-  }
-
-  const beneficiary = tlv('00', bankBin) + tlv('01', cleanAcc);
-  const merchantInfo =
-    tlv('00', 'A000000727') + tlv('01', beneficiary) + tlv('02', 'QRIBFTTA');
-
-  const base =
-    tlv('00', '01') +
-    tlv('01', amount > 0 ? '12' : '11') +
-    tlv('38', merchantInfo) +
-    tlv('53', '704') +
-    (amount > 0 ? tlv('54', String(Math.round(amount))) : '') +
-    tlv('58', 'VN') +
-    (addInfo ? tlv('62', tlv('08', addInfo.slice(0, 50))) : '') +
-    '6304';
-
-  const crc = computeCrc16CcittFalse(base);
-  return { payload: `${base}${crc}`, crc, isValid: crc.length === 4 };
-}
 
 export const CATEGORY_DEFAULT_BEHAVIOR: Record<string, CashflowBehavior> = {
   cat_housing: 'fixed',
@@ -269,6 +206,12 @@ export const CATEGORY_DEFAULT_BEHAVIOR: Record<string, CashflowBehavior> = {
   cat_other_inc: 'irregular',
 };
 
+/**
+ * Bộ tài khoản mặc định sạch sẽ cho Người đi làm nhận lương:
+ * - Chốt 4 ví ảo chính mặc định: VietinBank, Agribank, Tiền mặt, MoMo
+ *   (Các ngân hàng khác & Thẻ tín dụng luôn sẵn trong mục "Thêm ví" khi cần)
+ * - Tổng hạn mức các danh mục chi = đúng 10.000.000đ khớp DEFAULT_USER_SETTINGS.monthlyBudget!
+ */
 export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
   return [
     // === TÀI KHOẢN ĐỐI ỨNG HỆ THỐNG (EQUITY) ===
@@ -293,7 +236,7 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       archivedAt: null,
     },
 
-    // === VÍ & NGÂN HÀNG MẶC ĐỊNH (ƯU TIÊN VIETINBANK & AGRIBANK LÀM VÍ CHÍNH) ===
+    // === 4 VÍ ẢO MẶC ĐỊNH TINH GỌN (ƯU TIÊN VIETINBANK & AGRIBANK) ===
     {
       id: 'wallet_vtb',
       name: 'VietinBank',
@@ -342,60 +285,21 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       createdAt: now + 3,
       archivedAt: null,
     },
-    {
-      id: 'wallet_postpaid',
-      name: 'Thẻ tín dụng / Trả sau',
-      type: 'asset_wallet',
-      walletSubType: 'credit',
-      bankCode: 'MOMO_POSTPAID',
-      creditLimit: 10_000_000,
-      statementDay: 10,
-      statementBalance: 0,
-      color: '#BE185D',
-      icon: '💳',
-      sortOrder: 5,
-      createdAt: now + 4,
-      archivedAt: null,
-    },
-    {
-      id: 'wallet_vcb',
-      name: 'Vietcombank',
-      type: 'asset_wallet',
-      walletSubType: 'bank',
-      bankCode: 'VCB',
-      color: '#059669',
-      icon: '🏛️',
-      sortOrder: 6,
-      createdAt: now + 5,
-      archivedAt: null,
-    },
-    {
-      id: 'wallet_mb',
-      name: 'MB Bank',
-      type: 'asset_wallet',
-      walletSubType: 'bank',
-      bankCode: 'MB',
-      color: '#2563EB',
-      icon: '🏦',
-      sortOrder: 7,
-      createdAt: now + 6,
-      archivedAt: null,
-    },
 
-    // === DANH MỤC CHI TIÊU (CHUẨN NGƯỜI ĐI LÀM NHẬN LƯƠNG) ===
+    // === DANH MỤC CHI TIÊU (TỔNG HẠN MỨC = 10.000.000đ KHỚP NGÂN SÁCH MẶC ĐỊNH) ===
     {
       id: 'cat_food',
       name: 'Ăn uống',
       type: 'expense',
       icon: '🍜',
       color: '#F97316',
-      monthlyBudget: 3_000_000,
+      monthlyBudget: 2_800_000,
       keywords: [
         'ăn sáng', 'ăn trưa', 'ăn tối', 'ăn vặt', 'đi ăn', 'ăn cơm', 'ăn phở',
         'cơm tấm', 'cơm bình dân', 'cơm văn phòng', 'cơm gà', 'cơm rang', 'cơm trộn', 'cơm',
         'phở bò', 'phở gà', 'phở', 'bún bò', 'bún đậu', 'bún chả', 'bún riêu',
-        'bánh mì', 'xôi xéo', 'xôi', 'cháo', 'hủ tiếu', 'mì cay', 'mì trộn',
-        'lẩu', 'nướng', 'căng tin', 'quán ăn', 'gà rán', 'pizza', 'sushi', 'đi chợ', 'thực phẩm',
+        'bánh mì', 'xôi xéo', 'xôi', 'cháo', 'hủ tiếu', 'mì cay', 'mì trộn', 'lương khô',
+        'lẩu', 'nướng', 'quán ăn', 'gà rán', 'pizza', 'sushi', 'đi chợ', 'thực phẩm',
       ],
       isSystem: true,
       createdAt: now,
@@ -405,14 +309,14 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       id: 'cat_drink',
       name: 'Cà phê & Đồ uống',
       type: 'expense',
-      icon: '🧋',
+      icon: '☕',
       color: '#EC4899',
-      monthlyBudget: 600_000,
+      monthlyBudget: 500_000,
       keywords: [
         'trà sữa', 'cà phê', 'cafe', 'coffee', 'cf', 'highlands', 'phê la',
         'mixue', 'gongcha', 'katinat', 'phúc long', 'trà đá', 'trà chanh',
         'nước mía', 'nước ép', 'sinh tố', 'matcha', 'bạc xỉu', 'trà đào',
-        'trà sen', 'starbucks', 'the coffee house',
+        'trà sen', 'starbucks', 'the coffee house', 'thưởng thức cà phê',
       ],
       isSystem: true,
       createdAt: now,
@@ -424,7 +328,7 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       type: 'expense',
       icon: '🛵',
       color: '#3B82F6',
-      monthlyBudget: 700_000,
+      monthlyBudget: 600_000,
       keywords: [
         'đổ xăng', 'xăng', 'gửi xe', 'vé gửi xe', 'grab bike', 'grab car',
         'grab', 'xanh sm', 'be bike', 'xe buýt', 'xe bus', 'thay nhớt',
@@ -442,25 +346,9 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       color: '#8B5CF6',
       monthlyBudget: 3_500_000,
       keywords: [
-        'tiền trọ', 'phòng trọ', 'thuê phòng', 'tiền phòng', 'tiền nhà', 'thuê nhà',
-        'phí quản lý', 'tiền điện', 'tiền nước', 'điện nước', 'đóng tiền điện',
-        'tiền mạng', 'tiền wifi', 'wifi', 'internet', 'tiền rác', 'ký túc xá', 'ktx',
-      ],
-      isSystem: true,
-      createdAt: now,
-      archivedAt: null,
-    },
-    {
-      id: 'cat_study',
-      name: 'Phát triển bản thân',
-      type: 'expense',
-      icon: '📚',
-      color: '#06B6D4',
-      monthlyBudget: 600_000,
-      keywords: [
-        'giáo trình', 'mua sách', 'sách', 'photo tài liệu', 'photo',
-        'in ấn', 'tài liệu', 'học phí', 'văn phòng phẩm',
-        'toeic', 'ielts', 'khóa học', 'coursera', 'udemy', 'chứng chỉ',
+        'tiền nhà', 'thuê nhà', 'tiền phòng', 'thuê phòng', 'phí quản lý',
+        'tiền điện', 'tiền nước', 'điện nước', 'đóng tiền điện',
+        'tiền mạng', 'tiền wifi', 'wifi', 'internet', 'tiền rác', 'dịch vụ chung cư',
       ],
       isSystem: true,
       createdAt: now,
@@ -472,11 +360,11 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       type: 'expense',
       icon: '🛍️',
       color: '#F43F5E',
-      monthlyBudget: 1_200_000,
+      monthlyBudget: 900_000,
       keywords: [
         'shopee', 'lazada', 'tiktok shop', 'quần áo', 'mua áo', 'mua quần',
-        'giày dép', 'mỹ phẩm', 'skincare', 'sữa rửa mặt', 'dầu gội',
-        'săn sale', 'siêu thị', 'winmart', 'coopmart', 'bhx', 'circle k', 'gs25', 'chuột không dây',
+        'giày dép', 'mỹ phẩm', 'skincare', 'sữa rửa mặt', 'dầu gội', 'mua vải',
+        'siêu thị', 'winmart', 'coopmart', 'bhx', 'circle k', 'gs25', 'đồ gia dụng',
       ],
       isSystem: true,
       createdAt: now,
@@ -488,11 +376,11 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       type: 'expense',
       icon: '🎬',
       color: '#A855F7',
-      monthlyBudget: 800_000,
+      monthlyBudget: 500_000,
       keywords: [
         'xem phim', 'vé phim', 'cgv', 'lotte cinema', 'beta', 'netflix',
-        'chơi game', 'bida', 'karaoke', 'đi chơi', 'hẹn hò', 'photobooth',
-        'cầu lông', 'thuê sân', 'du lịch',
+        'chơi game', 'bida', 'karaoke', 'đi chơi', 'hẹn hò', 'nhậu',
+        'cầu lông', 'thuê sân', 'du lịch', 'homestay',
       ],
       isSystem: true,
       createdAt: now,
@@ -504,7 +392,7 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       type: 'expense',
       icon: '📱',
       color: '#14B8A6',
-      monthlyBudget: 300_000,
+      monthlyBudget: 200_000,
       keywords: [
         'gói 4g', '4g', '5g', 'viettel', 'mobifone', 'vinaphone', 'nạp thẻ đt',
         'icloud', 'spotify', 'youtube premium', 'chatgpt', 'google one',
@@ -519,10 +407,26 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       type: 'expense',
       icon: '💊',
       color: '#EF4444',
-      monthlyBudget: 500_000,
+      monthlyBudget: 400_000,
       keywords: [
-        'mua thuốc', 'nhà thuốc', 'long châu', 'khám bệnh', 'bệnh viện',
+        'mua thuốc', 'nhà thuốc', 'long châu', 'khám bệnh', 'khám răng', 'đi khám',
+        'nha khoa', 'bác sĩ', 'bệnh viện', 'khám', 'thuốc',
         'tập gym', 'gym', 'vitamin', 'thuốc nhỏ mắt', 'khẩu trang', 'bảo hiểm',
+      ],
+      isSystem: true,
+      createdAt: now,
+      archivedAt: null,
+    },
+    {
+      id: 'cat_study',
+      name: 'Phát triển bản thân',
+      type: 'expense',
+      icon: '📚',
+      color: '#06B6D4',
+      monthlyBudget: 300_000,
+      keywords: [
+        'mua sách', 'sách', 'sách từ điển', 'in ấn', 'tài liệu', 'văn phòng phẩm',
+        'toeic', 'ielts', 'khóa học', 'coursera', 'udemy', 'chứng chỉ', 'hội thảo',
       ],
       isSystem: true,
       createdAt: now,
@@ -534,9 +438,9 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       type: 'expense',
       icon: '🎁',
       color: '#F59E0B',
-      monthlyBudget: 500_000,
+      monthlyBudget: 300_000,
       keywords: [
-        'quà sinh nhật', 'tặng quà', 'quỹ nhóm', 'quỹ phòng', 'liên hoan',
+        'quà sinh nhật', 'tặng quà', 'quỹ phòng', 'quỹ nhóm', 'liên hoan',
         'đám cưới', 'tiền mừng', 'từ thiện', 'biếu bố mẹ', 'gửi gia đình',
       ],
       isSystem: true,
@@ -555,7 +459,7 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       archivedAt: null,
     },
 
-    // === DANH MỤC THU NHẬP (NGƯỜI ĐI LÀM NHẬN LƯƠNG) ===
+    // === DANH MỤC THU NHẬP (NGƯỜI ĐI LÀM NHẬN LƯƠNG — GIỮ ID CŨ TƯƠNG THÍCH NGƯỢC BACKUP) ===
     {
       id: 'cat_parttime',
       name: 'Lương chính',
@@ -563,8 +467,8 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       icon: '💼',
       color: '#10B981',
       keywords: [
-        'nhận lương', 'lương tháng', 'trả lương', 'lương công ty', 'lương gia sư',
-        'gia sư', 'part-time', 'parttime', 'làm thêm', 'ca làm', 'tiền công', 'lương',
+        'nhận lương', 'lương tháng', 'trả lương', 'lương công ty', 'lương chính',
+        'lương cơ bản', 'tiền lương', 'tiền công', 'chuyển lương', 'lương',
       ],
       isSystem: true,
       createdAt: now,
@@ -576,7 +480,10 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       type: 'income',
       icon: '🏆',
       color: '#FBBF24',
-      keywords: ['tiền thưởng', 'thưởng dự án', 'thưởng kpi', 'phụ cấp', 'hoa hồng', 'học bổng', 'giải thưởng'],
+      keywords: [
+        'nhận thưởng', 'tiền thưởng', 'thưởng tết', 'thưởng dự án',
+        'thưởng kpi', 'thưởng quý', 'thưởng tháng 13', 'phụ cấp', 'hoa hồng', 'thưởng',
+      ],
       isSystem: true,
       createdAt: now,
       archivedAt: null,
@@ -587,20 +494,21 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       type: 'income',
       icon: '💻',
       color: '#6366F1',
-      keywords: ['pass đồ', 'bán đồ', 'thanh lý', 'freelance', 'dự án ngoài', 'cổ tức', 'đầu tư'],
+      keywords: [
+        'pass đồ', 'bán đồ', 'thanh lý', 'freelance', 'dự án ngoài',
+        'cổ tức', 'đầu tư', 'chứng khoán', 'thu nhập phụ',
+      ],
       isSystem: true,
       createdAt: now,
       archivedAt: null,
     },
     {
       id: 'cat_family',
-      name: 'Gia đình & Quà tặng',
+      name: 'Quà tặng & Gia đình',
       type: 'income',
       icon: '💝',
       color: '#34D399',
-      keywords: [
-        'mẹ gửi', 'bố gửi', 'ba mẹ gửi', 'gia đình gửi', 'nhà gửi', 'trợ cấp',
-      ],
+      keywords: ['quà tặng', 'gia đình tặng', 'nhận lì xì', 'lì xì'],
       isSystem: true,
       createdAt: now,
       archivedAt: null,
@@ -611,7 +519,7 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
       type: 'income',
       icon: '✨',
       color: '#2DD4BF',
-      keywords: ['lì xì', 'lãi tiết kiệm', 'hoàn thuế', 'thu khác'],
+      keywords: ['lãi tiết kiệm', 'lãi ngân hàng', 'hoàn thuế', 'thu khác'],
       isSystem: true,
       createdAt: now,
       archivedAt: null,
@@ -619,16 +527,26 @@ export function createDefaultLedgerAccounts(now = Date.now()): LedgerAccount[] {
   ];
 }
 
+/** Cấu hình cấu trúc Sổ cái (thuộc Ledger — đồng bộ qua sao lưu) */
 export const DEFAULT_USER_SETTINGS: UserSettings = {
   id: 'default',
   userName: 'Tuấn Anh',
-  monthlyBudget: 8_500_000,
+  monthlyBudget: 10_000_000,
   budgetCycleMode: 'fixed_day',
   cycleAnchorDay: 1,
-  privacyMode: false,
-  redactNotesInPrivacyMode: true,
-  theme: 'dark',
-  pinLockTimeoutMinutes: 1,
-  vietQrConfig: null, // Fail-Closed: không bao giờ gửi nhầm vào STK thật của người lạ
-  eventBudgets: [],
+  onboardingCompleted: false,
 };
+
+/** Cấu hình cục bộ theo thiết bị (KHÔNG BAO GIỜ xuất vào file sao lưu) */
+export function createDefaultDeviceConfig(): DeviceLocalConfig {
+  return {
+    id: 'device',
+    deviceId: createDeviceId(),
+    theme: 'dark',
+    privacyMode: false,
+    redactNotesInPrivacyMode: true,
+    pinLockTimeoutMinutes: 1,
+    biometricEnabled: false,
+    aiCloudOptIn: false,
+  };
+}

@@ -12,6 +12,9 @@ const vnIntegerFormatter = new Intl.NumberFormat('vi-VN', {
 /**
  * Định dạng tiền tệ Việt Nam chuẩn dấu chấm phân cách hàng nghìn (VD: 150.000đ)
  * hoặc dạng rút gọn cho trục biểu đồ & thẻ nhỏ (VD: 45k, 1,5tr, 12,8tr).
+ *
+ * LƯU Ý BẢO MẬT: Cấm import hàm này trực tiếp trong UI (`src/components`, `src/features`) —
+ * chỉ được dùng thông qua `useMoney()` hoặc `<MoneyDisplay />` (được khóa cứng bởi ESLint).
  */
 export function formatVND(
   amount: number,
@@ -36,11 +39,17 @@ export function formatVND(
 
   if (compact) {
     if (absVal >= 1_000_000_000) {
-      const val = (absVal / 1_000_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',');
+      const val = (absVal / 1_000_000_000)
+        .toFixed(1)
+        .replace(/\.0$/, '')
+        .replace('.', ',');
       return `${signPrefix}${val}tỷ`;
     }
     if (absVal >= 1_000_000) {
-      const val = (absVal / 1_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',');
+      const val = (absVal / 1_000_000)
+        .toFixed(1)
+        .replace(/\.0$/, '')
+        .replace('.', ',');
       return `${signPrefix}${val}tr`;
     }
     if (absVal >= 1_000) {
@@ -51,12 +60,4 @@ export function formatVND(
   }
 
   return `${signPrefix}${vnIntegerFormatter.format(absVal)}${suffix}`;
-}
-
-/**
- * Quy đổi vui sang đơn vị sinh viên (bát phở 35k / ly trà sữa 35k)
- */
-export function toPhoBowls(amount: number, pricePerBowl = 35_000): number {
-  if (amount <= 0 || pricePerBowl <= 0) return 0;
-  return Math.max(1, Math.round(amount / pricePerBowl));
 }

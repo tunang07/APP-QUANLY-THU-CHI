@@ -1,15 +1,14 @@
 /**
  * ============================================================================
- * ĐẶC TẢ LÕI SỔ CÁI KÉP (DOUBLE-ENTRY SHADOW LEDGER) — VIBEVÍ V2.1
+ * ĐẶC TẢ LÕI SỔ CÁI KÉP (DOUBLE-ENTRY SHADOW LEDGER) — VIBEVÍ V3.0
  * ============================================================================
  * Bất biến toán học tuyệt đối:
- * Mọi LedgerEntry có postings thỏa mãn: postings.reduce((s, p) => s + p.amount, 0) === 0
- * Quy ước dấu chuẩn kế toán (Debit +, Credit -):
- * - asset_wallet / asset_envelope / receivable: Số dư dương = tài sản / tiền bạn nợ mình
- * - payable: Số dư âm = khoản mình đang nợ người khác (hiển thị giá trị tuyệt đối)
- * - expense: Số dư dương = tổng chi ròng (hoàn tiền refund ghi âm vào đây để trừ chi ròng!)
- * - income: Số dư âm = tổng thu nhập (hiển thị -balance)
- * - equity: Tài khoản đối ứng cho số dư đầu kỳ & bút toán kiểm kê đối soát
+ * 1. Mọi LedgerEntry có postings.length >= 2, mọi p.amount là số nguyên khác 0,
+ *    tối thiểu 2 accountId phân biệt, và postings.reduce((s, p) => s + p.amount, 0) === 0.
+ * 2. Tách biệt 3 vòng đời dữ liệu:
+ *    - DeviceLocalConfig: cấu hình bảo mật/UI theo từng thiết bị (KHÔNG BAO GIỜ xuất/sync)
+ *    - UserSettings: cấu hình cấu trúc Sổ cái (chu kỳ lương, ngân sách, khuôn mẫu lương)
+ *    - Normalized Collections: accounts, entries, recurringBills, eventBudgets, quickTemplates, nlpMemory
  */
 
 /** Nhóm bút toán giao dịch thường ngày được phép sửa trong QuickAddSheet (Phòng thủ Lớp 1) */
@@ -39,7 +38,7 @@ export interface LedgerAccount {
   type: AccountType;
   walletSubType?: WalletSubType;   // Chỉ dành cho asset_wallet
   parentWalletId?: string;         // Dành cho asset_envelope (gắn chặt vào ví mẹ!)
-  bankCode?: string;               // VD: "VTB", "AGB", "VCB", "MB", "MOMO"
+  bankCode?: string;               // VD: "VTB", "AGB", "CASH", "MOMO"
   creditLimit?: number;            // Hạn mức Thẻ tín dụng / Ví Trả Sau
   statementDay?: number;           // Ngày chốt sao kê (1-31)
   statementBalance?: number;       // Dư nợ sao kê đến hạn cần thanh toán (VND >= 0)
@@ -53,13 +52,28 @@ export interface LedgerAccount {
   isExcludedFromTotal?: boolean;
   sortOrder?: number;
   createdAt: number;
+  updatedAt?: number;
   archivedAt: number | null;       // Soft-Archive: ẩn khỏi form nhập nhưng giữ trọn lịch sử
+  hlc?: string;
 }
 
 export interface Posting {
   id: string;
   accountId: string;
-  amount: number; // Số nguyên VND (Number.isSafeInteger). Dương = Nợ (Debit), Âm = Có (Credit)
+  amount: number; // Số nguyên VND khác 0 (Number.isSafeInteger). Dương = Nợ (Debit), Âm = Có (Credit)
+}
+
+export interface LedgerEntryMetadata {
+  counterpartyName?: string;
+  debtGroupId?: string;
+  recurringBillId?: string;
+  primaryWalletId?: string;
+  primaryCategoryId?: string;
+  isPaydayAllocation?: boolean;
+  isSplitExpense?: boolean;
+  isEnvelopeTransfer?: boolean;
+  isCreditSettlement?: boolean;
+  clientRequestId?: string; // Idempotency Key chống chạm đúp nút Lưu
 }
 
 export interface LedgerEntry {
@@ -70,23 +84,30 @@ export interface LedgerEntry {
   budgetCycle: string;             // VD: "2026-12" — kỳ ngân sách hạch toán (Accrual basis)
   note: string;
   tags?: string[];
-  postings: Posting[];             // INVARIANT: sum(amount) === 0, length >= 2
-  metadata?: {
-    counterpartyName?: string;
-    debtGroupId?: string;
-    recurringBillId?: string;
-    primaryWalletId?: string;
-    primaryCategoryId?: string;
-    isPaydayAllocation?: boolean;
-    isSplitExpense?: boolean;
-  };
+  postings: Posting[];             // INVARIANT: sum(amount) === 0, length >= 2, mọi amount !== 0
+  metadata?: LedgerEntryMetadata;
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;        // Soft-delete bảo toàn lịch sử & Command Undo
+  hlc?: string;                    // Hybrid Logical Clock chống clock skew khi gộp đa thiết bị
 }
 
 export type QuickAddLedgerEntry = LedgerEntry & { kind: QuickAddEntryKind };
 export type SystemManagedLedgerEntry = LedgerEntry & { kind: SystemManagedEntryKind };
+
+/** Máy trạng thái định tuyến Sửa bút toán (Triệt tiêu hoàn toàn P0-01!) */
+export type AuditReadonlyReason =
+  | 'envelope_transfer'
+  | 'credit_settlement'
+  | 'reconciliation'
+  | 'debt'
+  | 'archived_wallet'
+  | 'multi_posting';
+
+export type EntryEditRoute =
+  | { target: 'quick_add'; mode: 'expense' | 'income' | 'refund' | 'wallet_transfer' }
+  | { target: 'payday_wizard'; entryId: string }
+  | { target: 'audit_readonly_postings'; reason: AuditReadonlyReason };
 
 const QUICK_ADD_KINDS = new Set<EntryKind>([
   'income',
@@ -100,19 +121,79 @@ export function isQuickAddEntryKind(kind: EntryKind): kind is QuickAddEntryKind 
 }
 
 /**
- * Xác định bút toán có an toàn để mở bằng QuickAddSheet hay phải mở LedgerAuditDetailSheet:
- * - Bút toán debt_issue, debt_settle, adjustment -> LUÔN mở Audit Detail Sheet
- * - Bút toán Phân bổ lương đa ví/hũ (income postings > 2) -> LUÔN mở Audit Detail Sheet để bảo toàn toàn bộ postings[]
- * - Bút toán expense (kể cả tách nhiều danh mục), refund, transfer, income đơn -> Mở QuickAddSheet
+ * Định tuyến chính xác màn hình sửa cho mọi bút toán Sổ cái Kép:
+ * - Bút toán dính tài khoản đã ẩn mềm (archived) hoặc thiếu tài khoản -> Audit Detail
+ * - Bút toán Sổ nợ (`debt_issue`, `debt_settle`) -> Audit Detail
+ * - Bút toán Đối soát (`adjustment`) hoặc Tất toán thẻ tín dụng -> Audit Detail
+ * - Bút toán Phân bổ lương đa ví/hũ (`isPaydayAllocation` hoặc `income` > 2 postings) -> Payday Wizard (sửa nguyên vẹn đa nhánh!)
+ * - Bút toán Nạp/Rút Hũ (`asset_envelope` hoặc `isEnvelopeTransfer`) -> Audit Detail (KHÔNG BAO GIỜ lọt vào QuickAddSheet!)
+ * - Bút toán `transfer`/`refund` đa dòng (> 2 postings) -> Audit Detail
+ * - Bút toán chi/thu/hoàn/chuyển ví thường ngày -> QuickAddSheet
  */
+export function resolveEntryEditRoute(
+  entry: LedgerEntry,
+  accountMap?: ReadonlyMap<string, LedgerAccount>
+): EntryEditRoute {
+  if (entry.kind === 'debt_issue' || entry.kind === 'debt_settle') {
+    return { target: 'audit_readonly_postings', reason: 'debt' };
+  }
+  if (entry.kind === 'adjustment') {
+    return { target: 'audit_readonly_postings', reason: 'reconciliation' };
+  }
+  if (entry.metadata?.isCreditSettlement) {
+    return { target: 'audit_readonly_postings', reason: 'credit_settlement' };
+  }
+
+  if (accountMap) {
+    const resolvedAccounts = entry.postings.map((p) => accountMap.get(p.accountId));
+    if (resolvedAccounts.some((a) => !a || a.archivedAt !== null)) {
+      return { target: 'audit_readonly_postings', reason: 'archived_wallet' };
+    }
+    if (
+      entry.metadata?.isPaydayAllocation ||
+      (entry.kind === 'income' && entry.postings.length > 2)
+    ) {
+      return { target: 'payday_wizard', entryId: entry.id };
+    }
+    if (
+      entry.metadata?.isEnvelopeTransfer ||
+      resolvedAccounts.some((a) => a?.type === 'asset_envelope')
+    ) {
+      return { target: 'audit_readonly_postings', reason: 'envelope_transfer' };
+    }
+  } else {
+    if (
+      entry.metadata?.isPaydayAllocation ||
+      (entry.kind === 'income' && entry.postings.length > 2)
+    ) {
+      return { target: 'payday_wizard', entryId: entry.id };
+    }
+    if (
+      entry.metadata?.isEnvelopeTransfer ||
+      entry.postings.some((p) => p.accountId.startsWith('env_'))
+    ) {
+      return { target: 'audit_readonly_postings', reason: 'envelope_transfer' };
+    }
+  }
+
+  if (entry.kind === 'transfer' && entry.postings.length > 2) {
+    return { target: 'audit_readonly_postings', reason: 'multi_posting' };
+  }
+  if (entry.kind === 'refund' && entry.postings.length > 2) {
+    return { target: 'audit_readonly_postings', reason: 'multi_posting' };
+  }
+
+  return {
+    target: 'quick_add',
+    mode: entry.kind === 'transfer' ? 'wallet_transfer' : entry.kind,
+  };
+}
+
 export function isQuickAddEditableEntry(
-  entry: LedgerEntry
+  entry: LedgerEntry,
+  accountMap?: ReadonlyMap<string, LedgerAccount>
 ): entry is QuickAddLedgerEntry {
-  if (!isQuickAddEntryKind(entry.kind)) return false;
-  if (entry.kind === 'income' && entry.postings.length > 2) return false;
-  if (entry.kind === 'transfer' && entry.postings.length > 2) return false;
-  if (entry.kind === 'refund' && entry.postings.length > 2) return false;
-  return true;
+  return resolveEntryEditRoute(entry, accountMap).target === 'quick_add';
 }
 
 export interface RecurringBill {
@@ -123,9 +204,14 @@ export interface RecurringBill {
   walletAccountId: string;
   behavior: CashflowBehavior;
   dayOfMonth: number;              // 1-31
-  lastPaidCycle?: string;          // VD: "2026-12"
+  /** @deprecated Chỉ giữ để tương thích đọc ngược backup cũ; trạng thái đóng thực tế suy từ entries SSOT! */
+  lastPaidCycle?: string;
   isActive: boolean;
+  createdAt?: number;
+  updatedAt?: number;
   archivedAt: number | null;
+  deletedAt?: number | null;
+  hlc?: string;
 }
 
 export interface QuickTemplate {
@@ -151,6 +237,7 @@ export interface NlpMemoryRecord {
   occurrences: number[];           // Danh sách epoch ms (giới hạn 20 mốc gần nhất cho suy giảm thời gian)
 }
 
+/** Collection chuẩn hóa: Ngân sách Sự kiện theo #Tag (bảng độc lập db.eventBudgets) */
 export interface EventBudget {
   id: string;
   tag: string;                     // VD: "#dulich", "#tet2027" (chuẩn hóa lowercase bắt đầu bằng #)
@@ -158,38 +245,75 @@ export interface EventBudget {
   targetBudget: number;            // VND > 0
   icon: string;
   color: string;
+  excludeFromMonthlyAnalytics?: boolean; // Mặc định true: tách khỏi Burn Rate & Safe-to-Spend tháng!
   createdAt: number;
+  updatedAt?: number;
   archivedAt: number | null;
+  deletedAt?: number | null;
+  hlc?: string;
 }
 
 export type BudgetCycleMode = 'fixed_day' | 'payday_event';
 
-export interface VietQrConfig {
-  bankId: string;                  // Mã ngân hàng chuẩn Napas/VietQR
-  bankBin?: string;                // Mã BIN 6 chữ số
-  accountNo: string;
-  accountName: string;
-  isDemoMode?: boolean;            // True = chỉ minh họa có watermark rõ ràng
+export interface PaydayAllocationRule {
+  targetAccountId: string;
+  mode: 'fixed' | 'percent';
+  value: number; // Số tiền VND (khi fixed) hoặc % 1..100 (khi percent)
 }
 
+export interface PaydayTemplate {
+  primaryWalletId: string;
+  incomeCategoryAccountId: string;
+  allocations: PaydayAllocationRule[];
+  defaultNote?: string;
+}
+
+/**
+ * (b) LEDGER STRUCTURAL CONFIG — Gắn với Sổ cái, được xuất/khôi phục trong bản sao lưu
+ * (Tách bạch 100% khỏi cấu hình bảo mật/giao diện của từng thiết bị!)
+ */
 export interface UserSettings {
   id: 'default';
   userName: string;
   monthlyBudget: number;
   budgetCycleMode: BudgetCycleMode;
   cycleAnchorDay: number;          // Ngày bắt đầu chu kỳ lương (1-28)
-  privacyMode: boolean;
-  redactNotesInPrivacyMode?: boolean; // Che số tiền trong ghi chú tự do khi bật Privacy Mode
-  theme: 'dark' | 'light' | 'system';
-  pinHash?: string;
-  pinLockTimeoutMinutes?: number;  // Tự khóa khi app ẩn nền (0 = ngay lập tức, 1, 5)
-  biometricEnabled?: boolean;
-  vietQrConfig: VietQrConfig | null; // Mặc định null (Fail-Closed), hỗ trợ chế độ Demo có watermark
-  geminiApiKeyEncrypted?: string;  // Đã mã hóa AES-GCM nếu có passphrase
-  geminiApiKey?: string;           // Lưu cục bộ (không xuất vào file sao lưu)
   lastBackupAt?: number;
   ledgerEpoch?: number;            // Ngày bắt đầu dùng sổ thật để tính chính xác Ngày 0đ
-  eventBudgets?: EventBudget[];    // Ngân sách Sự kiện theo #Tag (Du lịch, Tết, Mua sắm...)
+  paydayTemplate?: PaydayTemplate; // Khuôn mẫu phân bổ lương ghi nhớ cho các tháng sau
+  onboardingCompleted?: boolean;
+  lastHlc?: string;
+  updatedAt?: number;
+  /** @deprecated Chỉ đọc khi migrate từ bản v2.0/v2.1 cũ sang bảng db.eventBudgets */
+  eventBudgets?: EventBudget[];
+}
+
+/**
+ * (a) DEVICE-LOCAL SECURITY & UI CONFIG — Lưu riêng trên thiết bị (db.deviceConfig),
+ * TUYỆT ĐỐI KHÔNG xuất vào file sao lưu hay bị ghi đè khi khôi phục!
+ */
+export interface DeviceLocalConfig {
+  id: 'device';
+  deviceId: string;                // Định danh 6 ký tự ổn định cho HLC
+  theme: 'dark' | 'light' | 'system';
+  privacyMode: boolean;
+  redactNotesInPrivacyMode: boolean;
+  pinHash?: string;
+  pinLockTimeoutMinutes: number;   // 0 = ngay lập tức, 1, 5
+  biometricEnabled?: boolean;
+  geminiApiKey?: string;
+  aiCloudOptIn?: boolean;          // Bắt buộc opt-in tường minh trước khi gửi số liệu ẩn danh lên Cloud LLM
+}
+
+export type EphemeralDraftFormType =
+  | 'quick_add'
+  | 'payday'
+  | 'month_end_close';
+
+export interface EphemeralDraftRecord {
+  id: EphemeralDraftFormType;
+  payloadJson: string;
+  updatedAt: number;
 }
 
 export type DbTenant = 'prod' | 'demo';

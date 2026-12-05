@@ -14,13 +14,47 @@ export default defineConfig({
     },
   },
   build: {
+    chunkSizeWarningLimit: 500,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom', 'zustand'],
-          'vendor-db': ['dexie', 'dexie-react-hooks', 'date-fns', 'zod'],
-          'vendor-motion-ui': ['motion', 'vaul', 'sonner', 'canvas-confetti'],
-          'vendor-charts': ['recharts', 'd3-sankey'],
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('@phosphor-icons')) {
+            return 'vendor-icons';
+          }
+          if (
+            id.includes('/react/') ||
+            id.includes('/react-dom/') ||
+            id.includes('/scheduler/') ||
+            id.includes('/zustand/')
+          ) {
+            return 'vendor-react';
+          }
+          if (
+            id.includes('recharts') ||
+            id.includes('/d3-') ||
+            id.includes('victory-vendor')
+          ) {
+            return 'vendor-charts';
+          }
+          if (
+            id.includes('/dexie/') ||
+            id.includes('/date-fns/') ||
+            id.includes('/zod/')
+          ) {
+            return 'vendor-db';
+          }
+          if (
+            id.includes('/motion/') ||
+            id.includes('framer-motion') ||
+            id.includes('/vaul/') ||
+            id.includes('/sonner/') ||
+            id.includes('canvas-confetti') ||
+            id.includes('@radix-ui')
+          ) {
+            return 'vendor-motion-ui';
+          }
+          return undefined;
         },
       },
     },
@@ -83,22 +117,6 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         cleanupOutdatedCaches: true,
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/img\.vietqr\.io\/.*/i,
-            handler: 'StaleWhileRevalidate',
-            options: {
-              cacheName: 'vietqr-images-cache',
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-              expiration: {
-                maxEntries: 50,
-                maxAgeSeconds: 60 * 60 * 24 * 30,
-              },
-            },
-          },
-        ],
       },
     }),
   ],

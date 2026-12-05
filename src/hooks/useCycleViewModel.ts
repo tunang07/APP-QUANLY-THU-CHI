@@ -9,6 +9,7 @@ import {
   calculateCycleSafeToSpend,
   computeCycleTotals,
   getEntryCategoryAmounts,
+  getExcludedEventTagSet,
 } from '@/domain/finance/cycleAnalytics';
 import type { LedgerAccount, LedgerEntry } from '@/domain/ledger/types';
 import {
@@ -25,17 +26,19 @@ export interface EntryDayGroup {
 }
 
 /**
- * Selector đọc trực tiếp từ In-Memory Read Model (CQRS-lite):
- * 0 lượt đọc Dexie lặp lại khi đổi tab / tìm kiếm / lọc, phản hồi < 1ms!
+ * Selector đọc trực tiếp từ In-Memory Read Model:
+ * 0 lượt đọc Dexie lặp lại khi đổi tab / lọc, tách sạch Event Budgets khỏi chi tiêu sinh hoạt tháng!
  */
 export function useCycleViewModel(cycleKey: string) {
   const tenant = useLedgerStore((s) => s.tenant);
   const accounts = useLedgerStore((s) => s.accounts);
   const entries = useLedgerStore((s) => s.entries);
   const recurringBills = useLedgerStore((s) => s.recurringBills);
+  const eventBudgets = useLedgerStore((s) => s.eventBudgets);
   const quickTemplates = useLedgerStore((s) => s.quickTemplates);
   const nlpMemory = useLedgerStore((s) => s.nlpMemory);
   const settings = useLedgerStore((s) => s.settings);
+  const deviceConfig = useLedgerStore((s) => s.deviceConfig);
   const derived = useLedgerStore((s) => s.derived);
 
   return useMemo(() => {
@@ -74,6 +77,11 @@ export function useCycleViewModel(cycleKey: string) {
         a.archivedAt === null
     );
 
+    const activeEventBudgets = eventBudgets.filter(
+      (ev) => ev.archivedAt === null && (ev.deletedAt ?? null) === null
+    );
+    const excludedEventTags = getExcludedEventTagSet(activeEventBudgets);
+
     const cycleEntries = activeEntries.filter(
       (e) => e.budgetCycle === cycleKey
     );
@@ -86,12 +94,18 @@ export function useCycleViewModel(cycleKey: string) {
       accountMap,
       cycleWindow,
       liquidUnallocatedCash: derived.liquidUnallocatedCash,
+      creditCardObligationReserve: derived.creditCardObligationReserve,
+      excludedEventTags,
       totalActiveEntriesCount: activeEntries.length,
     });
 
     const plannedFixedBudget = recurringBills
       .filter(
-        (b) => b.isActive && b.archivedAt === null && b.behavior === 'fixed'
+        (b) =>
+          b.isActive &&
+          b.archivedAt === null &&
+          (b.deletedAt ?? null) === null &&
+          b.behavior === 'fixed'
       )
       .reduce((sum, b) => sum + b.amount, 0);
 
@@ -99,7 +113,8 @@ export function useCycleViewModel(cycleKey: string) {
       entries: activeEntries,
       accountMap,
       cycleWindow,
-      excludeFixed: true, // Loại tiền trọ khỏi ngày 0đ & ngày cháy ví!
+      excludeFixed: true,
+      excludedEventTags,
       ledgerEpoch: settings.ledgerEpoch,
     });
 
@@ -113,7 +128,6 @@ export function useCycleViewModel(cycleKey: string) {
       zeroSpendDays: zeroSpendAndHeatmap.zeroSpendDays,
     });
 
-    // Nhóm giao dịch theo ngày
     const groupMap = new Map<number, EntryDayGroup>();
     for (const entry of cycleEntries) {
       const dayKey = getDayStartKey(entry.occurredAt);
@@ -155,10 +169,15 @@ export function useCycleViewModel(cycleKey: string) {
       allActiveEntries: activeEntries,
       cycleEntries,
       dayGroups,
-      recurringBills: recurringBills.filter((b) => b.archivedAt === null),
+      recurringBills: recurringBills.filter(
+        (b) => b.archivedAt === null && (b.deletedAt ?? null) === null
+      ),
+      eventBudgets: activeEventBudgets,
+      excludedEventTags,
       quickTemplates,
       nlpMemory,
       settings,
+      deviceConfig,
       derived,
       cycleWindow,
       prevCycleWindow,
@@ -177,9 +196,11 @@ export function useCycleViewModel(cycleKey: string) {
     accounts,
     entries,
     recurringBills,
+    eventBudgets,
     quickTemplates,
     nlpMemory,
     settings,
+    deviceConfig,
     derived,
     cycleKey,
   ]);

@@ -8,6 +8,7 @@ export interface ScannedReceiptResult {
 }
 
 const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+const GEMINI_TIMEOUT_MS = 15_000;
 
 async function compressImageToBase64(
   file: File
@@ -36,6 +37,8 @@ async function compressImageToBase64(
         }
         ctx.drawImage(img, 0, 0, width, height);
         const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        canvas.width = 0;
+        canvas.height = 0;
         resolve({ mimeType: 'image/jpeg', base64: dataUrl.split(',')[1] ?? '' });
       };
       img.src = String(reader.result);
@@ -44,36 +47,64 @@ async function compressImageToBase64(
   });
 }
 
+function stripJsonFence(raw: string): string {
+  const trimmed = raw.trim();
+  const match = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return match ? match[1].trim() : trimmed;
+}
+
 async function callGeminiGenerate(
   apiKey: string,
   contents: unknown[],
   jsonMode = false
 ): Promise<string> {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) {
+    throw new Error('Chưa nhập Gemini API Key');
+  }
+
   let lastError = 'Không thể kết nối Gemini API';
   for (const model of GEMINI_MODELS) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-      apiKey.trim()
-    )}`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents,
-        generationConfig: jsonMode
-          ? { responseMimeType: 'application/json', temperature: 0.2 }
-          : { temperature: 0.7 },
-      }),
-    });
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
 
-    if (res.ok) {
-      const json = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-      if (text) return text;
-    } else {
-      const errBody = await res.text();
-      lastError = `Lỗi Gemini (${res.status}): ${errBody.slice(0, 120)}`;
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          // Gửi qua header thay vì URL query string ?key= để tránh lộ key qua network/proxy log!
+          'x-goog-api-key': trimmedKey,
+        },
+        body: JSON.stringify({
+          contents,
+          generationConfig: jsonMode
+            ? { responseMimeType: 'application/json', temperature: 0.2 }
+            : { temperature: 0.7 },
+        }),
+      });
+
+      if (res.ok) {
+        const json = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+        if (text) return text;
+      } else {
+        const errBody = await res.text();
+        lastError = `Lỗi Gemini (${res.status}): ${errBody.slice(0, 120)}`;
+      }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') {
+        lastError = 'Quá thời gian phản hồi Gemini (15 giây), hãy thử lại.';
+      } else {
+        lastError =
+          err instanceof Error ? err.message : 'Lỗi kết nối mạng tới Gemini';
+      }
+    } finally {
+      window.clearTimeout(timer);
     }
   }
   throw new Error(lastError);
@@ -107,7 +138,13 @@ ${expenseCats}`;
     true
   );
 
-  const parsed = JSON.parse(rawText) as Partial<ScannedReceiptResult>;
+  let parsed: Partial<ScannedReceiptResult>;
+  try {
+    parsed = JSON.parse(stripJsonFence(rawText)) as Partial<ScannedReceiptResult>;
+  } catch {
+    throw new Error('Gemini trả về định dạng JSON hóa đơn không hợp lệ.');
+  }
+
   return {
     amount: Math.max(0, Math.round(Number(parsed.amount) || 0)),
     categoryAccountId: parsed.categoryAccountId || 'cat_food',
@@ -117,7 +154,7 @@ ${expenseCats}`;
 
 /**
  * Tầng 6 — Ranh giới an toàn AI (Text-to-Query Plan Interpreter):
- * Chỉ gửi bản tổng hợp số liệu đã tính CHÍNH XÁC 100% bởi TypeScript cục bộ — KHÔNG BAO GIỜ gửi lịch sử giao dịch thô hay để AI tự cộng trừ!
+ * Chỉ gửi bản tổng hợp số liệu đã tính CHÍNH XÁC 100% bởi TypeScript cục bộ — KHÔNG BAO GIỜ gửi lịch sử giao dịch thô hay ghi chú nhạy cảm!
  */
 export async function explainLocalFinanceQueryWithGemini(params: {
   apiKey: string;
