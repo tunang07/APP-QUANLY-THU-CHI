@@ -15,7 +15,6 @@ import type {
   WeekdayStat,
 } from '@/domain/finance/cycleAnalytics';
 import { useMoney } from '@/hooks/useMoney';
-import { toPhoBowls } from '@/lib/finance/formatVND';
 import { cn } from '@/lib/utils';
 
 interface BehavioralPatternCardProps {
@@ -27,9 +26,9 @@ interface BehavioralPatternCardProps {
 }
 
 /**
- * Phân tích Hành vi chuẩn thống kê (trị P1-9!):
- * - Cho chuyển giữa Trung bình mỗi lần xuất hiện (Average) & Trung vị (Median)
- * - Bổ sung phân tích 5 Khung giờ trong ngày (Sáng / Trưa / Chiều / Tối / Đêm khuya)
+ * Phân tích Hành vi chuẩn thống kê (100% Privacy-Safe — không rò rỉ dữ liệu ngoài MoneyDisplay/useMoney):
+ * - So sánh Trung bình mỗi ngày đã qua (Average) & Trung vị (Median).
+ * - Phân bổ 5 Khung giờ trong ngày (Sáng / Trưa / Chiều / Tối / Đêm khuya).
  */
 export function BehavioralPatternCard({
   weekdays,
@@ -48,6 +47,8 @@ export function BehavioralPatternCard({
     null
   );
   const maxTimeAmt = Math.max(1, ...timeOfDay.map((t) => t.amount));
+  const avgSmallTx =
+    smallTxCount > 0 ? Math.round(smallTxTotal / smallTxCount) : 0;
 
   return (
     <Card className="p-4 space-y-4">
@@ -58,7 +59,7 @@ export function BehavioralPatternCard({
           </h2>
           <p className="text-[11px] text-text-dim">
             {peakDay
-              ? `Đỉnh chi TB rơi vào ${peakDay.label === 'CN' ? 'Chủ Nhật' : `Thứ ${peakDay.label.slice(1)}`} (chia đúng số lần xuất hiện)`
+              ? `Đỉnh chi TB rơi vào ${peakDay.label === 'CN' ? 'Chủ Nhật' : `Thứ ${peakDay.label.slice(1)}`} (chia theo số ngày đã qua)`
               : 'Chưa đủ dữ liệu hành vi'}
           </p>
         </div>
@@ -112,7 +113,7 @@ export function BehavioralPatternCard({
                 return (
                   <div className="rounded-xl bg-zinc-900 border border-white/15 px-3 py-2 text-xs text-white shadow-lg space-y-0.5">
                     <p className="font-bold">
-                      {d.label} ({d.occurrencesInCycle} ngày trong kỳ)
+                      {d.label} ({d.occurrencesInCycle} ngày đã qua)
                     </p>
                     <p className="text-emerald-400 tabular-money">
                       TB/ngày: {formatMoney(d.averageAmount)}
@@ -156,14 +157,19 @@ export function BehavioralPatternCard({
 
         <div className="space-y-1.5">
           {timeOfDay.map((slot) => (
-            <div key={slot.slot} className="grid grid-cols-[74px_1fr_56px] items-center gap-2 text-xs">
+            <div
+              key={slot.slot}
+              className="grid grid-cols-[74px_1fr_56px] items-center gap-2 text-xs"
+            >
               <span className="text-[11px] font-semibold text-text-sub truncate">
                 {slot.slot}
               </span>
               <div className="h-2 rounded-full bg-elevated-bg overflow-hidden">
                 <div
                   className="h-full rounded-full bg-indigo-500 transition-all duration-500"
-                  style={{ width: `${Math.round((slot.amount / maxTimeAmt) * 100)}%` }}
+                  style={{
+                    width: `${Math.round((slot.amount / maxTimeAmt) * 100)}%`,
+                  }}
                 />
               </div>
               <MoneyDisplay
@@ -176,7 +182,7 @@ export function BehavioralPatternCard({
         </div>
       </div>
 
-      {/* Latte Factor */}
+      {/* Latte Factor (100% Privacy-Safe qua <MoneyDisplay />) */}
       <div className="rounded-2xl bg-elevated-bg border border-subtle-border p-3 flex items-center gap-3">
         <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-tone-amber shrink-0">
           <Coffee size={20} weight="duotone" />
@@ -186,12 +192,18 @@ export function BehavioralPatternCard({
             Latte Factor (Các khoản nhỏ ≤ 50k)
           </p>
           <p className="text-[11px] text-text-sub leading-snug">
-            {smallTxCount} món nhỏ tích tiểu thành{' '}
+            {smallTxCount} khoản nhỏ tích tiểu thành{' '}
             <MoneyDisplay
               amount={smallTxTotal}
               className="font-extrabold text-tone-amber"
-            />{' '}
-            (~{toPhoBowls(smallTxTotal)} bát phở).
+            />
+            {smallTxCount > 0 && (
+              <>
+                {' '}
+                (TB <MoneyDisplay amount={avgSmallTx} compact />
+                /lần).
+              </>
+            )}
           </p>
         </div>
       </div>

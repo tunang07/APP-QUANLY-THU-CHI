@@ -4,6 +4,7 @@ import {
   ChatCircleDots,
   Fire,
   Key,
+  ShieldCheck,
   Sparkle,
   X,
 } from '@phosphor-icons/react';
@@ -12,6 +13,7 @@ import { Drawer } from 'vaul';
 import { usePortalContainer } from '@/components/layout/PortalContext';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
 import type { CycleViewModel } from '@/hooks/useCycleViewModel';
 import { useMoney } from '@/hooks/useMoney';
 import {
@@ -27,33 +29,36 @@ interface AiAssistantSheetProps {
 }
 
 const SAMPLE_QUESTIONS = [
-  'Kỳ này mình tiêu cafe/trà sữa bao nhiêu so với kỳ trước?',
-  'Nhóm chi linh hoạt nào đang ngốn tiền nhiều nhất?',
-  'Roast nhẹ tình hình ví tiền kỳ này và cho 3 mẹo giữ tiền!',
+  'Kỳ này mình tiêu cafe/đồ uống bao nhiêu so với kỳ trước?',
+  'Nhóm chi linh hoạt nào đang tốn tiền nhiều nhất?',
+  'Nhận xét nhanh tình hình dòng tiền kỳ này và gợi ý 3 cách tối ưu!',
 ];
 
 export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
   const portalContainer = usePortalContainer();
   const { aiSheetOpen, setAiSheetOpen, openQuickAdd } = useUIStore();
-  const updateSettings = useLedgerStore((s) => s.updateSettings);
+  const updateDeviceConfig = useLedgerStore((s) => s.updateDeviceConfig);
   const { privacyMode } = useMoney();
 
-  const { settings, accounts, allActiveEntries, derived, cycleWindow } = vm;
+  const { deviceConfig, accounts, allActiveEntries, derived, cycleWindow } = vm;
 
-  const [apiKeyDraft, setApiKeyDraft] = useState(settings.geminiApiKey ?? '');
+  const [apiKeyDraft, setApiKeyDraft] = useState(
+    deviceConfig.geminiApiKey ?? ''
+  );
   const [question, setQuestion] = useState(SAMPLE_QUESTIONS[0]);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
   const [loadingAnswer, setLoadingAnswer] = useState(false);
   const [answerText, setAnswerText] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const activeKey = apiKeyDraft.trim() || settings.geminiApiKey || '';
+  const activeKey = apiKeyDraft.trim() || deviceConfig.geminiApiKey || '';
+  const cloudOptIn = Boolean(deviceConfig.aiCloudOptIn);
 
   const handleSaveKey = async () => {
-    await updateSettings({ geminiApiKey: apiKeyDraft.trim() || undefined });
+    await updateDeviceConfig({ geminiApiKey: apiKeyDraft.trim() || undefined });
     toast.success(
       apiKeyDraft.trim()
-        ? 'Đã lưu Gemini API Key cục bộ trên máy!'
+        ? 'Đã lưu Gemini API Key cục bộ trên thiết bị này!'
         : 'Đã gỡ bỏ API Key'
     );
   };
@@ -64,6 +69,12 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!cloudOptIn) {
+      toast.error(
+        'Vui lòng bật công tắc "Cho phép gửi dữ liệu ẩn danh lên Gemini Cloud" ở dưới trước khi quét ảnh.'
+      );
+      return;
+    }
     if (!activeKey) {
       toast.error('Dán Google AI Studio Free Key ở dưới trước khi quét');
       return;
@@ -96,11 +107,13 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
     const q = (customQ ?? question).trim();
     if (!q) return;
     if (privacyMode) {
-      toast.error('Đang bật Privacy Mode — hãy tắt ẩn số tiền để xem câu trả lời chi tiết');
+      toast.error(
+        'Đang bật Privacy Mode — hãy tắt ẩn số tiền để xem câu trả lời chi tiết'
+      );
       return;
     }
 
-    // BƯỚC 1: Chạy truy vấn kế toán kép 100% cục bộ bằng TypeScript (0% AI tự cộng trừ!)
+    // BƯỚC 1: Chạy truy vấn kế toán kép 100% cục bộ bằng TypeScript (0% gửi ghi chú thô!)
     const factSheet = executeLocalFinanceQuery({
       question: q,
       cycleKey: cycleWindow.cycleKey,
@@ -109,10 +122,10 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
       derived,
     });
 
-    // Nếu chưa có API key -> vẫn trả về bảng số liệu cục bộ ngay tức thì!
-    if (!activeKey) {
+    // Chế độ Offline-First: nếu chưa bật Opt-in Cloud hoặc chưa gắn Key -> hiển thị kết quả cục bộ tức thì!
+    if (!cloudOptIn || !activeKey) {
       setAnswerText(
-        `[Kết quả tính toán cục bộ — chưa gắn Gemini Key]\nIntent: ${factSheet.intent} (${factSheet.cycleKey})\n${JSON.stringify(
+        `[Tính toán 100% cục bộ — Không gửi mạng]\nÝ định: ${factSheet.intent} (${factSheet.cycleKey})\n${JSON.stringify(
           factSheet.facts,
           null,
           2
@@ -137,7 +150,11 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
   };
 
   return (
-    <Drawer.Root open={aiSheetOpen} onOpenChange={setAiSheetOpen}>
+    <Drawer.Root
+      open={aiSheetOpen}
+      onOpenChange={setAiSheetOpen}
+      shouldScaleBackground={!portalContainer}
+    >
       <Drawer.Portal container={portalContainer}>
         <Drawer.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
         <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[90%] w-full max-w-[390px] flex-col rounded-t-[28px] bg-card-bg border-t border-x border-subtle-border outline-none shadow-2xl">
@@ -149,7 +166,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
               Trợ lý AI Text-to-Query (BYOK)
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Quét hóa đơn và hỏi đáp tài chính an toàn theo kiến trúc Text-to-Query Plan cục bộ
+              Quét hóa đơn và hỏi đáp tài chính an toàn theo kiến trúc Text-to-Query cục bộ có xác nhận Opt-In
             </Drawer.Description>
             <button
               type="button"
@@ -191,7 +208,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
               >
                 <Fire size={22} weight="duotone" />
                 <span className="text-xs font-extrabold">
-                  {loadingAnswer ? 'Đang phân tích...' : 'Roast Kỳ Này'}
+                  {loadingAnswer ? 'Đang phân tích...' : 'Phân Tích Kỳ Này'}
                 </span>
               </Button>
             </div>
@@ -199,8 +216,12 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
             {/* Hỏi đáp tài chính Text-to-Query an toàn */}
             <Card className="p-3.5 bg-elevated-bg space-y-2.5">
               <p className="text-xs font-bold text-text-main flex items-center gap-1.5">
-                <ChatCircleDots size={16} weight="duotone" className="text-tone-emerald" />
-                Hỏi số liệu (TypeScript tự tính cục bộ, AI chỉ diễn giải)
+                <ChatCircleDots
+                  size={16}
+                  weight="duotone"
+                  className="text-tone-emerald"
+                />
+                Hỏi số liệu (TypeScript tính cục bộ — 0% gửi lịch sử thô)
               </p>
 
               <div className="flex gap-1.5">
@@ -209,7 +230,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
                   placeholder="VD: Kỳ này tiêu cafe bao nhiêu?"
-                  className="flex-1 min-h-[42px] rounded-xl bg-card-bg border border-subtle-border px-3 text-text-main"
+                  className="flex-1 min-h-[42px] rounded-xl bg-card-bg border border-subtle-border px-3 text-base text-text-main"
                 />
                 <Button
                   size="sm"
@@ -243,39 +264,54 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
               </Card>
             )}
 
-            <Card className="p-3.5 bg-elevated-bg space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-text-main">
-                <Key size={15} weight="duotone" className="text-tone-emerald" />
-                Google AI Studio Free Key (Tùy chọn)
-              </div>
-              <p className="text-[11px] text-text-sub leading-relaxed">
-                Lấy key miễn phí tại{' '}
-                <a
-                  href="https://aistudio.google.com/apikey"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-tone-emerald underline font-semibold"
-                >
-                  aistudio.google.com
-                </a>
-                . Ứng dụng không bao giờ gửi danh sách giao dịch thô hay số tài khoản lên AI.
-              </p>
-
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  value={apiKeyDraft}
-                  onChange={(e) => setApiKeyDraft(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="flex-1 min-h-[42px] rounded-xl bg-card-bg border border-subtle-border px-3 text-text-main"
+            <Card className="p-3.5 bg-elevated-bg space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-start gap-2">
+                  <ShieldCheck
+                    size={16}
+                    weight="duotone"
+                    className="text-tone-emerald shrink-0 mt-0.5"
+                  />
+                  <div>
+                    <p className="text-xs font-bold text-text-main">
+                      Cho phép diễn giải qua Gemini Cloud (Opt-In)
+                    </p>
+                    <p className="text-[11px] text-text-sub leading-relaxed">
+                      Chỉ gửi bảng số liệu tổng hợp ẩn danh qua header{' '}
+                      <code className="font-mono">x-goog-api-key</code> — tuyệt đối không gửi ghi chú giao dịch hay thông tin ví.
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  checked={cloudOptIn}
+                  onCheckedChange={(checked) =>
+                    void updateDeviceConfig({ aiCloudOptIn: checked })
+                  }
                 />
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void handleSaveKey()}
-                >
-                  Lưu Key
-                </Button>
+              </div>
+
+              <div className="pt-2 border-t border-subtle-border space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-text-main">
+                  <Key size={15} weight="duotone" className="text-tone-emerald" />
+                  Google AI Studio Free Key (Lưu riêng trên thiết bị này)
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    value={apiKeyDraft}
+                    onChange={(e) => setApiKeyDraft(e.target.value)}
+                    placeholder="AIzaSy..."
+                    className="flex-1 min-h-[42px] rounded-xl bg-card-bg border border-subtle-border px-3 text-base text-text-main"
+                  />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void handleSaveKey()}
+                  >
+                    Lưu Key
+                  </Button>
+                </div>
               </div>
             </Card>
           </div>

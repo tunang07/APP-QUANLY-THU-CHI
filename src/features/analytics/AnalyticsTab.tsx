@@ -29,7 +29,7 @@ type AnalyticsSection = 'all' | 'burn' | 'flow' | 'habit';
 
 export function AnalyticsTab({ vm }: AnalyticsTabProps) {
   const [section, setSection] = useState<AnalyticsSection>('all');
-  // Mặc định TÁCH CHI CỐ ĐỊNH (tiền trọ, 4G) ra khỏi các biểu đồ hành vi để không bị méo (trị P1-1!)
+  // Mặc định TÁCH CHI CỐ ĐỊNH & NGÂN SÁCH SỰ KIỆN (#tag) ra khỏi các biểu đồ hành vi để không bị nhiễu!
   const [excludeFixed, setExcludeFixed] = useState(true);
   const { openQuickAdd, setWrappedModalOpen } = useUIStore();
 
@@ -42,7 +42,10 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
     prevCycleWindow,
     prevCycleKey,
     totals,
+    excludedEventTags,
   } = vm;
+
+  const activeExcludedEvents = excludeFixed ? excludedEventTags : undefined;
 
   const burnData = useMemo(
     () =>
@@ -54,6 +57,7 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
         monthlyBudget: settings.monthlyBudget,
         plannedFixedBudget: vm.plannedFixedBudget,
         excludeFixed,
+        excludedEventTags: activeExcludedEvents,
       }),
     [
       allActiveEntries,
@@ -63,6 +67,7 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
       settings.monthlyBudget,
       vm.plannedFixedBudget,
       excludeFixed,
+      activeExcludedEvents,
     ]
   );
 
@@ -74,8 +79,16 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
         cycleKey: cycleWindow.cycleKey,
         prevCycleKey,
         excludeFixed,
+        excludedEventTags: activeExcludedEvents,
       }),
-    [allActiveEntries, accountMap, cycleWindow.cycleKey, prevCycleKey, excludeFixed]
+    [
+      allActiveEntries,
+      accountMap,
+      cycleWindow.cycleKey,
+      prevCycleKey,
+      excludeFixed,
+      activeExcludedEvents,
+    ]
   );
 
   const heatmap = useMemo(
@@ -85,9 +98,17 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
         accountMap,
         cycleWindow,
         excludeFixed,
+        excludedEventTags: activeExcludedEvents,
         ledgerEpoch: settings.ledgerEpoch,
       }),
-    [allActiveEntries, accountMap, cycleWindow, excludeFixed, settings.ledgerEpoch]
+    [
+      allActiveEntries,
+      accountMap,
+      cycleWindow,
+      excludeFixed,
+      activeExcludedEvents,
+      settings.ledgerEpoch,
+    ]
   );
 
   const sixCycleData = useMemo(
@@ -117,8 +138,17 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
         accountMap,
         cycleWindow,
         excludeFixed,
+        excludedEventTags: activeExcludedEvents,
+        ledgerEpoch: settings.ledgerEpoch,
       }),
-    [allActiveEntries, accountMap, cycleWindow, excludeFixed]
+    [
+      allActiveEntries,
+      accountMap,
+      cycleWindow,
+      excludeFixed,
+      activeExcludedEvents,
+      settings.ledgerEpoch,
+    ]
   );
 
   if (allActiveEntries.length === 0) {
@@ -140,12 +170,14 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
   }
 
   const displayedTotalExpense = excludeFixed
-    ? totals.discretionaryExpense + totals.irregularExpense
+    ? categorySlices.reduce((s, c) => s + c.amount, 0)
     : totals.totalExpense;
+
+  const hasExcludedEvents = excludedEventTags.size > 0;
 
   return (
     <div className="px-4 space-y-4 pb-safe-dock">
-      {/* Bộ lọc Chi cố định (Tiền trọ/4G) + Chuyển góc nhìn */}
+      {/* Bộ lọc Chi cố định & Sự kiện #tag + Chuyển góc nhìn */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <button
@@ -160,8 +192,10 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
           >
             <Funnel size={14} weight="fill" />
             {excludeFixed
-              ? 'Đang ẩn Chi cố định (Tiền trọ/4G)'
-              : 'Đang gộp cả Chi cố định'}
+              ? hasExcludedEvents
+                ? 'Đang ẩn Chi cố định & Sự kiện'
+                : 'Đang ẩn Chi cố định (Tiền nhà/HĐ)'
+              : 'Đang gộp toàn bộ chi tiêu'}
           </button>
 
           <button
@@ -174,29 +208,32 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {(
-            [
-              { id: 'all', label: 'Tất cả (6)' },
-              { id: 'burn', label: 'Đốt tiền & Ngân sách' },
-              { id: 'flow', label: 'Sankey & 6 Kỳ' },
-              { id: 'habit', label: 'Lịch & Khung giờ' },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSection(item.id)}
-              className={cn(
-                'min-h-[34px] px-3 rounded-full text-xs font-bold shrink-0 transition cursor-pointer',
-                section === item.id
-                  ? 'bg-emerald-500 text-zinc-950'
-                  : 'bg-card-bg border border-subtle-border text-text-sub'
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="relative">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6">
+            {(
+              [
+                { id: 'all', label: 'Tất cả (6)' },
+                { id: 'burn', label: 'Đốt tiền & Ngân sách' },
+                { id: 'flow', label: 'Sankey & 6 Kỳ' },
+                { id: 'habit', label: 'Lịch & Khung giờ' },
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={cn(
+                  'min-h-[34px] px-3 rounded-full text-xs font-bold shrink-0 transition cursor-pointer',
+                  section === item.id
+                    ? 'bg-emerald-500 text-zinc-950'
+                    : 'bg-card-bg border border-subtle-border text-text-sub'
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-app-bg to-transparent" />
         </div>
       </div>
 

@@ -34,7 +34,11 @@ export function IosShortcutGuideSheet() {
   };
 
   return (
-    <Drawer.Root open={shortcutGuideOpen} onOpenChange={setShortcutGuideOpen}>
+    <Drawer.Root
+      open={shortcutGuideOpen}
+      onOpenChange={setShortcutGuideOpen}
+      shouldScaleBackground={!portalContainer}
+    >
       <Drawer.Portal container={portalContainer}>
         <Drawer.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
         <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[88%] w-full max-w-[390px] flex-col rounded-t-[28px] bg-card-bg border-t border-x border-subtle-border outline-none shadow-2xl">

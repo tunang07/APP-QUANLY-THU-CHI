@@ -9,7 +9,6 @@ import { buildCycleCategoryBreakdown } from '@/domain/finance/cycleAnalytics';
 import type { CycleViewModel } from '@/hooks/useCycleViewModel';
 import { useMoney } from '@/hooks/useMoney';
 import { shareOrDownloadFileSafe } from '@/lib/backup/atomicBackup';
-import { toPhoBowls } from '@/lib/finance/formatVND';
 import { useUIStore } from '@/stores/useUIStore';
 
 interface FinanceWrappedModalProps {
@@ -17,11 +16,10 @@ interface FinanceWrappedModalProps {
 }
 
 /**
- * Finance Wrapped Story 5 Slides (v2.1):
- * - Bỏ AnimatePresence mode="wait" để Slide 3 KHÔNG BAO GIỜ trống nội dung khi chuyển slide nhanh!
- * - Guard render rõ ràng khi peakDiscretionaryDay hoặc activeEnvelopes rỗng.
- * - 100% tuân thủ Privacy Mode (ẩn cả số tiền lẫn số "bát phở" quy đổi!).
- * - Dựng sẵn File PNG ngay khi mở Modal để bấm Chia sẻ gọi navigator.share ĐỒNG BỘ trong tick 1!
+ * Finance Wrapped Story 5 Slides:
+ * - 100% tuân thủ Privacy Mode (ẩn toàn bộ số tiền trên cả giao diện lẫn ảnh PNG xuất ra).
+ * - Giải phóng triệt để bộ nhớ Canvas (`width = 0; height = 0`) sau khi `toBlob` hoàn tất.
+ * - Dựng sẵn File PNG ngay khi mở Modal để bấm Chia sẻ gọi `navigator.share` ĐỒNG BỘ tick-1!
  */
 export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
   const { wrappedModalOpen, setWrappedModalOpen } = useUIStore();
@@ -40,6 +38,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
     peakDiscretionaryDay,
     activeEnvelopes,
     derived,
+    excludedEventTags,
   } = vm;
 
   const topDiscretionary = useMemo(
@@ -50,8 +49,15 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
         cycleKey: cycleWindow.cycleKey,
         prevCycleKey,
         excludeFixed: true,
+        excludedEventTags,
       }).slice(0, 3),
-    [allActiveEntries, accountMap, cycleWindow.cycleKey, prevCycleKey]
+    [
+      allActiveEntries,
+      accountMap,
+      cycleWindow.cycleKey,
+      prevCycleKey,
+      excludedEventTags,
+    ]
   );
 
   const persona = useMemo(() => {
@@ -60,35 +66,41 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
     if (totals.savingsRate >= 30) {
       return {
         badge: '🏆 Bậc Thầy Tích Lũy',
-        tagline: 'Tỉ lệ giữ lại thu nhập vượt mốc 30% — phong độ quản lý tài chính cực vững!',
+        tagline:
+          'Tỉ lệ giữ lại thu nhập vượt mốc 30% — phong độ quản lý tài chính cực vững!',
       };
     }
     if (boba && boba.amount >= 300_000) {
       return {
         badge: '☕ Tín Đồ Cà Phê Công Sở',
-        tagline: 'Năng lượng làm việc mỗi ngày khởi động bằng những ly cà phê & trà chất lượng!',
+        tagline:
+          'Năng lượng làm việc mỗi ngày khởi động bằng những ly cà phê & trà chất lượng!',
       };
     }
     if (shop && shop.amount >= 500_000) {
       return {
         badge: '🛍️ Tay Săn Deal Tinh Anh',
-        tagline: 'Nhịp mua sắm linh hoạt sôi động — nhớ kiểm tra What-If trước khi chốt đơn lớn nhé!',
+        tagline:
+          'Nhịp mua sắm linh hoạt sôi động — nhớ kiểm tra What-If trước khi chốt đơn lớn nhé!',
       };
     }
     if (zeroSpendDays >= 5) {
       return {
         badge: '✨ Kỷ Luật Tối Giản',
-        tagline: 'Bản lĩnh thép với chuỗi ngày 0 đồng không phát sinh chi tiêu linh hoạt!',
+        tagline:
+          'Bản lĩnh thép với chuỗi ngày 0 đồng không phát sinh chi tiêu linh hoạt!',
       };
     }
     return {
-      badge: '🍜 Người Thưởng Thức Ẩm Thực',
-      tagline: 'Đầu tư xứng đáng cho sức khỏe và những bữa ăn ngon sau giờ làm việc!',
+      badge: '🍽️ Người Thưởng Thức Ẩm Thực',
+      tagline:
+        'Đầu tư xứng đáng cho sức khỏe và những bữa ăn ngon sau giờ làm việc!',
     };
   }, [topDiscretionary, totals.savingsRate, zeroSpendDays]);
 
   useEffect(() => {
     if (!wrappedModalOpen) return;
+    let cancelled = false;
 
     const canvas = document.createElement('canvas');
     canvas.width = 780;
@@ -109,18 +121,24 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
 
     ctx.fillStyle = '#34D399';
     ctx.font = 'bold 24px "Be Vietnam Pro", sans-serif';
-    ctx.fillText(`VIBEVÍ WRAPPED • ${cycleWindow.label.toUpperCase()}`, 76, 110);
+    ctx.fillText(
+      `VIBEVÍ WRAPPED • ${cycleWindow.label.toUpperCase()}`,
+      76,
+      110,
+      628
+    );
 
     ctx.fillStyle = '#FFFFFF';
     ctx.font = '800 44px "Be Vietnam Pro", sans-serif';
-    ctx.fillText(persona.badge, 76, 195);
+    ctx.fillText(persona.badge, 76, 195, 628);
 
     ctx.fillStyle = '#A1A1AA';
     ctx.font = '500 23px "Be Vietnam Pro", sans-serif';
     ctx.fillText(
       `Tỉ lệ tiết kiệm: ${totals.savingsRate}%  •  ${zeroSpendDays} Ngày 0đ`,
       76,
-      250
+      250,
+      628
     );
 
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
@@ -128,30 +146,30 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
 
     ctx.fillStyle = '#94A3B8';
     ctx.font = '600 22px "Be Vietnam Pro", sans-serif';
-    ctx.fillText('TỔNG THU KỲ', 110, 355);
-    ctx.fillText('TỔNG CHI RÒNG', 420, 355);
+    ctx.fillText('TỔNG THU KỲ', 110, 355, 280);
+    ctx.fillText('TỔNG CHI RÒNG', 420, 355, 260);
 
     ctx.fillStyle = '#10B981';
-    ctx.font = '800 36px "Be Vietnam Pro", sans-serif';
-    ctx.fillText(formatMoney(totals.totalIncome), 110, 420);
+    ctx.font = '800 34px "Be Vietnam Pro", sans-serif';
+    ctx.fillText(formatMoney(totals.totalIncome), 110, 420, 290);
 
     ctx.fillStyle = '#F43F5E';
-    ctx.fillText(formatMoney(totals.totalExpense), 420, 420);
+    ctx.fillText(formatMoney(totals.totalExpense), 420, 420, 260);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 25px "Be Vietnam Pro", sans-serif';
-    ctx.fillText('TOP CHI LINH HOẠT (ĐÃ TÁCH CHI CỐ ĐỊNH)', 76, 560);
+    ctx.font = '700 24px "Be Vietnam Pro", sans-serif';
+    ctx.fillText('TOP CHI LINH HOẠT (ĐÃ TÁCH CHI CỐ ĐỊNH)', 76, 560, 628);
 
     topDiscretionary.forEach((cat, idx) => {
       const y = 630 + idx * 95;
       ctx.fillStyle = 'rgba(255,255,255,0.05)';
       ctx.fillRect(76, y - 45, 628, 74);
       ctx.fillStyle = '#FAFAFA';
-      ctx.font = '700 24px "Be Vietnam Pro", sans-serif';
-      ctx.fillText(`#${idx + 1}  ${cat.icon} ${cat.name}`, 102, y);
+      ctx.font = '700 23px "Be Vietnam Pro", sans-serif';
+      ctx.fillText(`#${idx + 1}  ${cat.icon} ${cat.name}`, 102, y, 360);
       ctx.fillStyle = '#34D399';
       ctx.textAlign = 'right';
-      ctx.fillText(formatMoney(cat.amount), 676, y);
+      ctx.fillText(formatMoney(cat.amount), 676, y, 200);
       ctx.textAlign = 'left';
     });
 
@@ -160,15 +178,23 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
     ctx.fillText(
       `Quỹ tích lũy: ${formatMoney(derived.totalEnvelopes)}`,
       76,
-      970
+      970,
+      628
     );
 
     ctx.fillStyle = '#71717A';
     ctx.font = '500 19px "Be Vietnam Pro", sans-serif';
-    ctx.fillText('VibeVí Double-Entry Shadow Ledger • iPhone 13 PWA', 76, 1035);
+    ctx.fillText(
+      'VibeVí Double-Entry Shadow Ledger • iPhone 13 PWA',
+      76,
+      1035,
+      628
+    );
 
     canvas.toBlob((blob) => {
-      if (blob) {
+      canvas.width = 0;
+      canvas.height = 0;
+      if (!cancelled && blob) {
         setReadyPngFile(
           new File([blob], `VibeVi-Wrapped-${cycleWindow.cycleKey}.png`, {
             type: 'image/png',
@@ -176,6 +202,10 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
         );
       }
     }, 'image/png');
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     wrappedModalOpen,
     cycleWindow,
@@ -322,9 +352,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
                               #{idx + 1} {c.name}
                             </p>
                             <p className="text-xs text-zinc-300">
-                              {privacyMode
-                                ? `Chiếm ${c.sharePct.toFixed(0)}% chi linh hoạt`
-                                : `~${toPhoBowls(c.amount)} bát phở (${c.sharePct.toFixed(0)}%)`}
+                              Chiếm {c.sharePct.toFixed(0)}% chi linh hoạt ({c.txCount} bút toán)
                             </p>
                           </div>
                         </div>
@@ -434,7 +462,9 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
 
                 <div className="grid grid-cols-2 gap-2 text-center">
                   <div className="rounded-2xl bg-black/35 p-3">
-                    <span className="text-[11px] text-zinc-300 block">Đã thu</span>
+                    <span className="text-[11px] text-zinc-300 block">
+                      Đã thu
+                    </span>
                     <MoneyDisplay
                       amount={totals.totalIncome}
                       compact
@@ -442,7 +472,9 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
                     />
                   </div>
                   <div className="rounded-2xl bg-black/35 p-3">
-                    <span className="text-[11px] text-zinc-300 block">Đã chi</span>
+                    <span className="text-[11px] text-zinc-300 block">
+                      Đã chi
+                    </span>
                     <MoneyDisplay
                       amount={totals.totalExpense}
                       compact

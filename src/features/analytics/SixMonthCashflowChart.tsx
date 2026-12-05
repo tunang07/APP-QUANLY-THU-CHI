@@ -64,7 +64,7 @@ export function SixMonthCashflowChart({ data }: SixMonthCashflowChartProps) {
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
             data={data}
-            margin={{ top: 10, right: -4, left: -16, bottom: 0 }}
+            margin={{ top: 10, right: 12, left: -16, bottom: 0 }}
           >
             <XAxis
               dataKey="label"

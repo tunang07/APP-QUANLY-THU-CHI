@@ -12,7 +12,7 @@ interface MoneyDisplayProps extends Omit<FormatVNDOptions, 'masked'> {
 
 /**
  * Component hiển thị tiền tệ duy nhất chuẩn tabular-nums, tích hợp tự động Privacy Mode
- * từ In-Memory Ledger Store (không bao giờ cần truyền thủ công prop privacyMode -> không thể quên!).
+ * từ `deviceConfig.privacyMode` (không bao giờ cần truyền thủ công prop privacyMode -> 0% quên!).
  */
 export function MoneyDisplay({
   amount,
@@ -23,8 +23,8 @@ export function MoneyDisplay({
   className,
   allowDoubleTapToggle = false,
 }: MoneyDisplayProps) {
-  const privacyMode = useLedgerStore((s) => s.settings.privacyMode);
-  const updateSettings = useLedgerStore((s) => s.updateSettings);
+  const privacyMode = useLedgerStore((s) => s.deviceConfig.privacyMode);
+  const updateDeviceConfig = useLedgerStore((s) => s.updateDeviceConfig);
 
   const [displayValue, setDisplayValue] = useState(amount);
   const prevValueRef = useRef(amount);
@@ -66,7 +66,7 @@ export function MoneyDisplay({
     if (!allowDoubleTapToggle) return;
     const now = Date.now();
     if (now - lastTapRef.current < 320) {
-      void updateSettings({ privacyMode: !privacyMode });
+      void updateDeviceConfig({ privacyMode: !privacyMode });
       lastTapRef.current = 0;
     } else {
       lastTapRef.current = now;
@@ -76,6 +76,7 @@ export function MoneyDisplay({
   return (
     <span
       onClick={handleClick}
+      aria-label={privacyMode ? 'Số tiền đang ẩn' : undefined}
       className={cn(
         'tabular-money inline-block transition-all duration-200',
         privacyMode && 'tracking-wider select-none',

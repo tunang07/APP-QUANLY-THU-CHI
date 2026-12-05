@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import {
   ArrowRight,
+  Check,
   Flame,
   GearSix,
   PencilSimple,
   PlayCircle,
   Plus,
+  Scales,
   ShieldWarning,
   Sparkle,
 } from '@phosphor-icons/react';
@@ -16,10 +18,14 @@ import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
 import { SwipeableLedgerRow } from '@/components/shared/SwipeableLedgerRow';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { resolveCycleKeyForDate } from '@/domain/finance/budgetCycle';
+import { resolveActiveCycleFromSettings } from '@/domain/finance/cycleAnalytics';
+import { buildAdjustmentEntry } from '@/domain/ledger/builders';
+import type { LedgerEntry } from '@/domain/ledger/types';
+import { uuidv7 } from '@/domain/ledger/uuidv7';
 import type { CycleViewModel } from '@/hooks/useCycleViewModel';
 import { useHaptics } from '@/hooks/useHaptics';
 import { useMoney } from '@/hooks/useMoney';
-import { toPhoBowls } from '@/lib/finance/formatVND';
 import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
@@ -29,28 +35,45 @@ interface OverviewTabProps {
   vm: CycleViewModel;
 }
 
+const PAYDAY_DAY_PRESETS = [1, 5, 10, 15, 25];
+
 export function OverviewTab({ vm }: OverviewTabProps) {
   const [seeding, setSeeding] = useState(false);
   const [editingBudget, setEditingBudget] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState('');
 
+  // State cho First-Run Onboarding 30 giây (VietinBank + Agribank + Ngày lương + Ngân sách)
+  const [obVtbStr, setObVtbStr] = useState('');
+  const [obAgbStr, setObAgbStr] = useState('');
+  const [obPaydayDay, setObPaydayDay] = useState(
+    vm.settings.cycleAnchorDay || 1
+  );
+  const [obBudgetStr, setObBudgetStr] = useState(
+    String(vm.settings.monthlyBudget || 10_000_000)
+  );
+  const [obSaving, setObSaving] = useState(false);
+
   const {
     openQuickAdd,
     openEditEntry,
+    openQuickReconcile,
     setActiveTab,
+    setSelectedCycle,
     setWalletManagerOpen,
     setWrappedModalOpen,
     setPaydayWizardOpen,
     setMonthEndCloseOpen,
+    setBackupImportOpen,
   } = useUIStore();
 
   const updateSettings = useLedgerStore((s) => s.updateSettings);
+  const addEntriesBatch = useLedgerStore((s) => s.addEntriesBatch);
   const softDeleteEntry = useLedgerStore((s) => s.softDeleteEntry);
-  const restoreEntry = useLedgerStore((s) => s.restoreEntry);
+  const undoCommandById = useLedgerStore((s) => s.undoCommandById);
   const rebuildDemoAndSwitch = useLedgerStore((s) => s.rebuildDemoAndSwitch);
 
   const { triggerLight, triggerSuccess } = useHaptics();
-  const { formatMoney, privacyMode } = useMoney();
+  const { formatMoney } = useMoney();
 
   const {
     tenant,
@@ -68,7 +91,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
     cycleWindow,
   } = vm;
 
-  // Nhắc sao lưu nếu đã quá 14 ngày chưa backup (Chống iOS Storage Eviction!)
+  // Nhắc sao lưu nếu đã quá 14 ngày chưa backup (Chống iOS Storage Eviction)
   const daysSinceBackup = settings.lastBackupAt
     ? Math.floor((Date.now() - settings.lastBackupAt) / 86_400_000)
     : null;
@@ -91,18 +114,80 @@ export function OverviewTab({ vm }: OverviewTabProps) {
     }
   };
 
+  const handleCompleteOnboarding = async () => {
+    const vtbAmt = Math.max(0, Math.round(Number(obVtbStr) || 0));
+    const agbAmt = Math.max(0, Math.round(Number(obAgbStr) || 0));
+    const monthlyBudget = Math.max(
+      500_000,
+      Math.round(Number(obBudgetStr) || 10_000_000)
+    );
+
+    setObSaving(true);
+    try {
+      const nowTs = Date.now();
+      const activeCycle = resolveCycleKeyForDate(nowTs, obPaydayDay);
+      const batch: LedgerEntry[] = [];
+
+      if (vtbAmt > 0 && accountMap.has('wallet_vtb')) {
+        batch.push(
+          buildAdjustmentEntry({
+            walletAccountId: 'wallet_vtb',
+            deltaAmount: vtbAmt,
+            isOpening: true,
+            occurredAt: nowTs,
+            budgetCycle: activeCycle,
+            clientRequestId: uuidv7(),
+            note: 'Số dư đầu kỳ VietinBank',
+          })
+        );
+      }
+      if (agbAmt > 0 && accountMap.has('wallet_agb')) {
+        batch.push(
+          buildAdjustmentEntry({
+            walletAccountId: 'wallet_agb',
+            deltaAmount: agbAmt,
+            isOpening: true,
+            occurredAt: nowTs + 1,
+            budgetCycle: activeCycle,
+            clientRequestId: uuidv7(),
+            note: 'Số dư đầu kỳ Agribank',
+          })
+        );
+      }
+
+      await updateSettings({
+        cycleAnchorDay: obPaydayDay,
+        monthlyBudget,
+        onboardingCompleted: true,
+        ledgerEpoch: nowTs,
+      });
+
+      if (batch.length > 0) {
+        await addEntriesBatch(batch, 'Hoàn tác khởi tạo số dư đầu kỳ');
+      }
+
+      setSelectedCycle(resolveActiveCycleFromSettings(obPaydayDay));
+      triggerSuccess();
+      confetti({ particleCount: 55, spread: 60, origin: { y: 0.7 } });
+      toast.success('Đã khởi tạo Sổ cái cá nhân thành công!');
+    } finally {
+      setObSaving(false);
+    }
+  };
+
   const handleDelete = async (entryId: string) => {
     triggerLight();
     const removed = await softDeleteEntry(entryId);
     if (!removed) return;
 
     toast('Đã chuyển bút toán vào thùng rác mềm', {
-      description: removed.note || 'Giao dịch sổ cái',
+      description: removed.entry.note || 'Giao dịch sổ cái',
       action: {
         label: 'Hoàn tác',
         onClick: () => {
-          void restoreEntry(entryId);
-          toast.success('Đã khôi phục nguyên trạng bút toán!');
+          void undoCommandById(removed.undoCommandId).then((lbl) => {
+            if (lbl) toast.success('Đã khôi phục nguyên trạng bút toán!');
+          });
         },
       },
     });
@@ -154,45 +239,120 @@ export function OverviewTab({ vm }: OverviewTabProps) {
               </p>
             </div>
           </div>
-          <Button size="sm" variant="secondary" onClick={() => setActiveTab('hub')}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setBackupImportOpen(true)}
+          >
             Sao lưu
           </Button>
         </Card>
       )}
 
-      {/* Thẻ Khởi động nhanh Sandbox Minh họa (Multi-Tenant an toàn tuyệt đối P0-2) */}
+      {/* First-Run Salaried Onboarding 30 giây khi Sổ thật còn trống */}
       {tenant === 'prod' && allActiveEntries.length === 0 && (
-        <Card className="relative overflow-hidden p-4 border-emerald-500/35 bg-gradient-to-br from-emerald-500/12 via-card-bg to-indigo-500/10">
-          <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-2xl shrink-0">
+        <Card className="relative overflow-hidden p-4 border-emerald-500/35 bg-gradient-to-br from-emerald-500/12 via-card-bg to-indigo-500/10 space-y-3">
+          <div className="flex items-start gap-2.5">
+            <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-xl shrink-0">
               🚀
             </div>
-            <div className="space-y-1.5 flex-1">
+            <div className="min-w-0">
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-tone-emerald">
                 <Sparkle size={12} weight="fill" />
-                Sổ thật đang sạch 0đ
+                Khởi tạo sổ cá nhân trong 30 giây
               </span>
-              <h2 className="text-sm font-extrabold text-text-main">
-                Bắt đầu ghi thật hoặc xem thử Sandbox Minh họa
+              <h2 className="text-sm font-extrabold text-text-main mt-1">
+                Nhập số dư ban đầu VietinBank &amp; Agribank
               </h2>
-              <p className="text-xs text-text-sub leading-relaxed">
-                Dữ liệu minh họa chạy trên database riêng biệt (<code className="font-semibold">vibevidb_demo</code>), tuyệt đối không bao giờ ghi đè hay làm mất dữ liệu thật của bạn.
+              <p className="text-[11.5px] text-text-sub leading-relaxed">
+                Chỉ cần nhập số tiền đang có (tùy chọn) và chọn ngày nhận lương để đồng hồ Safe-to-Spend hoạt động chuẩn xác ngay.
               </p>
-              <div className="pt-1.5 flex flex-wrap gap-2">
-                <Button size="sm" onClick={() => openQuickAdd()}>
-                  <Plus size={14} weight="bold" />
-                  Ghi khoản thật đầu tiên
-                </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void handleOpenDemoSandbox()}
-                  disabled={seeding}
-                >
-                  {seeding ? 'Đang tạo...' : '🧪 Mở Sandbox Minh họa'}
-                </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[11px] font-bold text-text-sub block mb-1">
+                🏛️ VietinBank (VND)
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                value={obVtbStr}
+                onChange={(e) => setObVtbStr(e.target.value)}
+                placeholder="VD: 12000000"
+                className="w-full min-h-[40px] rounded-xl bg-card-bg border border-subtle-border px-3 text-base font-bold tabular-money text-text-main"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-text-sub block mb-1">
+                🌾 Agribank (VND)
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                value={obAgbStr}
+                onChange={(e) => setObAgbStr(e.target.value)}
+                placeholder="VD: 4500000"
+                className="w-full min-h-[40px] rounded-xl bg-card-bg border border-subtle-border px-3 text-base font-bold tabular-money text-text-main"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 items-end">
+            <div>
+              <span className="text-[11px] font-bold text-text-sub block mb-1">
+                Ngày nhận lương
+              </span>
+              <div className="flex gap-1">
+                {PAYDAY_DAY_PRESETS.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setObPaydayDay(d)}
+                    className={cn(
+                      'flex-1 min-h-[38px] rounded-xl text-[11px] font-extrabold border cursor-pointer',
+                      obPaydayDay === d
+                        ? 'bg-emerald-500 text-zinc-950 border-emerald-500'
+                        : 'bg-card-bg border-subtle-border text-text-sub'
+                    )}
+                  >
+                    {d}
+                  </button>
+                ))}
               </div>
             </div>
+            <div>
+              <label className="text-[11px] font-bold text-text-sub block mb-1">
+                Hạn mức chi / kỳ
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                value={obBudgetStr}
+                onChange={(e) => setObBudgetStr(e.target.value)}
+                className="w-full min-h-[38px] rounded-xl bg-card-bg border border-subtle-border px-2.5 text-base font-bold tabular-money text-text-main"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-0.5">
+            <Button
+              size="sm"
+              disabled={obSaving}
+              onClick={() => void handleCompleteOnboarding()}
+            >
+              <Check size={14} weight="bold" />
+              {obSaving ? 'Đang khởi tạo...' : 'Khởi tạo sổ của tôi'}
+            </Button>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void handleOpenDemoSandbox()}
+              disabled={seeding}
+            >
+              {seeding ? 'Đang tạo...' : '🧪 Xem Sandbox Minh họa'}
+            </Button>
           </div>
         </Card>
       )}
@@ -205,14 +365,16 @@ export function OverviewTab({ vm }: OverviewTabProps) {
         cycleIncome={totals.totalIncome}
         cycleExpense={totals.totalExpense}
         fixedExpense={totals.fixedExpense}
-        discretionaryExpense={totals.discretionaryExpense + totals.irregularExpense}
+        discretionaryExpense={
+          totals.discretionaryExpense + totals.irregularExpense
+        }
         totalRefunds={totals.totalRefunds}
         totalEnvelopes={derived.totalEnvelopes}
         totalEnvelopeTarget={totalEnvelopeTarget}
         walletCount={activeWallets.length}
       />
 
-      {/* 2. ĐỒNG HỒ SAFE-TO-SPEND (UNINITIALIZED + CHẶN BỞI TIỀN MẶT KHẢ DỤNG + 100% PRIVACY SAFE) */}
+      {/* 2. ĐỒNG HỒ SAFE-TO-SPEND (4-TRACK + CHẶN BỞI TIỀN MẶT KHẢ DỤNG + 100% PRIVACY SAFE) */}
       <Card className="p-4 space-y-3" data-testid="safe-to-spend-card">
         {safeToSpend.isUninitialized ? (
           <div className="space-y-2.5">
@@ -225,7 +387,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
               </span>
             </div>
             <p className="text-sm font-bold text-text-main leading-snug">
-              Nhập số dư ban đầu VietinBank / Agribank hoặc ghi khoản lương đầu tiên để kích hoạt đồng hồ Safe-to-Spend.
+              Nhập số dư ban đầu VietinBank / Agribank ở trên hoặc ghi khoản lương đầu tiên để kích hoạt đồng hồ Safe-to-Spend.
             </p>
             <div className="flex flex-wrap gap-2 pt-0.5">
               <Button size="sm" onClick={() => setPaydayWizardOpen(true)}>
@@ -353,13 +515,13 @@ export function OverviewTab({ vm }: OverviewTabProps) {
                       amount={settings.monthlyBudget}
                       compact
                       className="font-bold text-text-main"
+                    />{' '}
+                    • Đã chi hôm nay:{' '}
+                    <MoneyDisplay
+                      amount={safeToSpend.spentTodayDiscretionary}
+                      compact
+                      className="font-bold text-text-main"
                     />
-                    {!privacyMode && (
-                      <>
-                        {' '}
-                        • Dư ~{toPhoBowls(Math.max(0, safeToSpend.remainingToday))} bát phở
-                      </>
-                    )}
                   </>
                 )}
               </p>
@@ -375,7 +537,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
               value={budgetDraft}
               onChange={(e) => setBudgetDraft(e.target.value)}
               placeholder="Ngân sách mục tiêu kỳ"
-              className="flex-1 min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 font-bold tabular-money text-text-main focus:outline-none"
+              className="flex-1 min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base font-bold tabular-money text-text-main focus:outline-none"
             />
             <Button size="sm" onClick={() => void handleSaveBudget()}>
               Lưu
@@ -418,7 +580,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
         </button>
       </div>
 
-      {/* 3. TRỢ LÝ CẢNH BÁO THÔNG MINH (CHỐNG NHIỄU CHI CỐ ĐỊNH + 100% PRIVACY SAFE) */}
+      {/* 3. TRỢ LÝ CẢNH BÁO THÔNG MINH (100% PRIVACY SAFE) */}
       {insights.length > 0 && (
         <section className="space-y-2">
           <div className="flex items-center justify-between px-0.5">
@@ -443,7 +605,8 @@ export function OverviewTab({ vm }: OverviewTabProps) {
                 className={cn(
                   'min-w-[235px] max-w-[260px] p-3.5 shrink-0 space-y-1',
                   ins.tone === 'rose' && 'border-rose-500/25 bg-rose-500/[0.05]',
-                  ins.tone === 'amber' && 'border-amber-500/25 bg-amber-500/[0.05]',
+                  ins.tone === 'amber' &&
+                    'border-amber-500/25 bg-amber-500/[0.05]',
                   ins.tone === 'emerald' &&
                     'border-emerald-500/25 bg-emerald-500/[0.05]',
                   ins.tone === 'indigo' &&
@@ -467,9 +630,6 @@ export function OverviewTab({ vm }: OverviewTabProps) {
                 </div>
                 <p className="text-[11px] leading-relaxed text-text-sub">
                   {ins.description}
-                  {!privacyMode && ins.phoBowls ? (
-                    <> (~{ins.phoBowls} bát phở)</>
-                  ) : null}
                 </p>
               </Card>
             ))}
@@ -477,11 +637,11 @@ export function OverviewTab({ vm }: OverviewTabProps) {
         </section>
       )}
 
-      {/* 4. HỆ THỐNG VÍ & NGÂN HÀNG */}
+      {/* 4. HỆ THỐNG VÍ & NGÂN HÀNG (+ NÚT CẬP NHẬT SỐ DƯ NHANH 5 GIÂY) */}
       <section className="space-y-2">
         <div className="flex items-center justify-between px-0.5">
           <h2 className="text-sm font-bold text-text-main">
-            Ví khả dụng &amp; Đối soát
+            Ví khả dụng &amp; Đối soát nhanh
           </h2>
           <button
             type="button"
@@ -489,7 +649,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
             className="inline-flex items-center gap-1 text-xs font-bold text-tone-emerald cursor-pointer"
           >
             <GearSix size={14} weight="duotone" />
-            Quản lý &amp; Đối soát
+            Quản lý ví
           </button>
         </div>
 
@@ -501,9 +661,9 @@ export function OverviewTab({ vm }: OverviewTabProps) {
               <Card
                 key={w.id}
                 onClick={() => setWalletManagerOpen(true)}
-                className="min-w-[154px] p-3.5 shrink-0 flex flex-col justify-between gap-2 cursor-pointer hover:border-emerald-500/35 transition"
+                className="min-w-[158px] p-3.5 shrink-0 flex flex-col justify-between gap-2 cursor-pointer hover:border-emerald-500/35 transition"
               >
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-1">
                   <span
                     className="w-8 h-8 rounded-xl flex items-center justify-center text-base"
                     style={{
@@ -513,9 +673,20 @@ export function OverviewTab({ vm }: OverviewTabProps) {
                   >
                     {w.icon}
                   </span>
-                  <span className="text-[11px] font-bold uppercase text-text-dim">
-                    {w.walletSubType === 'credit' ? 'Trả sau' : w.bankCode ?? 'Ví'}
-                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Đối soát nhanh ${w.name}`}
+                    title="Cập nhật số dư nhanh (5 giây)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerLight();
+                      openQuickReconcile(w.id);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg bg-elevated-bg border border-subtle-border px-2 py-1 text-[10.5px] font-bold text-tone-emerald hover:border-emerald-500/50 cursor-pointer"
+                  >
+                    <Scales size={12} weight="bold" />
+                    Khớp
+                  </button>
                 </div>
 
                 <div>
@@ -568,7 +739,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
 
         {dayGroups.length === 0 ? (
           <EmptyState
-            emoji="🍜"
+            emoji="📒"
             title="Chưa có giao dịch trong chu kỳ này"
             description="Bấm dấu (+) ở giữa thanh điều hướng dưới cùng để ghi chép dưới 2 giây."
             action={
@@ -591,7 +762,9 @@ export function OverviewTab({ vm }: OverviewTabProps) {
                     showSign
                     className={cn(
                       'text-xs font-bold',
-                      group.netCashflow >= 0 ? 'text-tone-emerald' : 'text-text-sub'
+                      group.netCashflow >= 0
+                        ? 'text-tone-emerald'
+                        : 'text-text-sub'
                     )}
                   />
                 </div>
@@ -602,7 +775,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
                       key={entry.id}
                       entry={entry}
                       accountMap={accountMap}
-                      onEdit={openEditEntry}
+                      onEdit={(e) => openEditEntry(e, accountMap)}
                       onDelete={(id) => void handleDelete(id)}
                     />
                   ))}

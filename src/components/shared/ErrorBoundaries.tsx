@@ -6,12 +6,14 @@ interface RootBoundaryState {
   hasError: boolean;
   errorMessage: string;
   dumpStatus: string;
+  preparedJson: string | null;
 }
 
 /**
- * RootErrorBoundary siêu tối giản (KHÔNG dùng bất kỳ hook dữ liệu nào — P0-7):
- * Nếu toàn ứng dụng gặp sự cố nghiêm trọng, vẫn cho phép người dùng bấm 1 nút
- * "Xuất JSON khẩn cấp (Raw Dump)" gọi thẳng raw IndexedDB API để cứu 100% dữ liệu thật.
+ * RootErrorBoundary siêu tối giản (KHÔNG dùng bất kỳ hook dữ liệu nào):
+ * - Chuẩn bị sẵn Raw IndexedDB Dump ngay trong `componentDidCatch` để khi bấm nút cứu hộ
+ *   trên iOS Safari, `navigator.share()` được gọi đồng bộ ngay tick-1 (giữ User Gesture Token!).
+ * - Tự động fallback tải file `<a download>` và hỗ trợ nút Sao chép JSON vào Clipboard.
  */
 export class RootErrorBoundary extends Component<
   { children: ReactNode },
@@ -21,9 +23,10 @@ export class RootErrorBoundary extends Component<
     hasError: false,
     errorMessage: '',
     dumpStatus: '',
+    preparedJson: null,
   };
 
-  static getDerivedStateFromError(error: Error): RootBoundaryState {
+  static getDerivedStateFromError(error: Error): Partial<RootBoundaryState> {
     return {
       hasError: true,
       errorMessage: error.message || 'Lỗi không xác định',
@@ -32,33 +35,84 @@ export class RootErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    recordCrashLog(`RootErrorBoundary:${info.componentStack?.slice(0, 80) ?? ''}`, error);
+    recordCrashLog(
+      `RootErrorBoundary:${info.componentStack?.slice(0, 80) ?? ''}`,
+      error
+    );
+    void rawEmergencyIndexedDbDump('vibevidb_prod')
+      .then((json) => {
+        this.setState({ preparedJson: json });
+      })
+      .catch(() => {
+        // Sẽ thử dump lại khi người dùng bấm nút
+      });
   }
 
-  handleEmergencyDump = async () => {
-    try {
-      const json = await rawEmergencyIndexedDbDump('vibevidb_prod');
-      const file = new File(
-        [json],
-        `VibeVi-Emergency-Dump-${Date.now()}.json`,
-        { type: 'application/json' }
-      );
+  private triggerDownload = (file: File) => {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  handleEmergencyDump = () => {
+    const filename = `VibeVi-Emergency-Dump-${Date.now()}.json`;
+
+    // Nhánh tối ưu iOS Safari: nếu đã pre-dump trong componentDidCatch -> gọi share() đồng bộ tick-1!
+    if (this.state.preparedJson) {
+      const file = new File([this.state.preparedJson], filename, {
+        type: 'application/json',
+      });
       if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ title: 'VibeVí Raw Backup', files: [file] });
-      } else {
-        const url = URL.createObjectURL(file);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = file.name;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
+        void navigator
+          .share({ title: 'VibeVí Raw Backup', files: [file] })
+          .then(() =>
+            this.setState({ dumpStatus: 'Đã chia sẻ dữ liệu khẩn cấp thành công!' })
+          )
+          .catch((err: unknown) => {
+            if (err instanceof Error && err.name === 'AbortError') return;
+            this.triggerDownload(file);
+            this.setState({ dumpStatus: 'Đã tải file sao lưu khẩn cấp (.json)!' });
+          });
+        return;
       }
-      this.setState({ dumpStatus: 'Đã xuất dữ liệu khẩn cấp thành công!' });
+      this.triggerDownload(file);
+      this.setState({ dumpStatus: 'Đã xuất file dữ liệu khẩn cấp (.json)!' });
+      return;
+    }
+
+    // Fallback nếu bấm rất nhanh trước khi pre-dump hoàn tất
+    void rawEmergencyIndexedDbDump('vibevidb_prod')
+      .then((json) => {
+        this.setState({ preparedJson: json });
+        const file = new File([json], filename, { type: 'application/json' });
+        this.triggerDownload(file);
+        this.setState({ dumpStatus: 'Đã xuất dữ liệu khẩn cấp thành công!' });
+      })
+      .catch((err: unknown) => {
+        this.setState({
+          dumpStatus: `Lỗi xuất khẩn cấp: ${err instanceof Error ? err.message : String(err)}`,
+        });
+      });
+  };
+
+  handleCopyEmergencyJson = async () => {
+    try {
+      const json =
+        this.state.preparedJson ??
+        (await rawEmergencyIndexedDbDump('vibevidb_prod'));
+      await navigator.clipboard.writeText(json);
+      this.setState({
+        preparedJson: json,
+        dumpStatus: 'Đã sao chép toàn bộ JSON khẩn cấp vào bộ nhớ tạm!',
+      });
     } catch (err) {
       this.setState({
-        dumpStatus: `Lỗi xuất khẩn cấp: ${err instanceof Error ? err.message : String(err)}`,
+        dumpStatus: `Không thể sao chép: ${err instanceof Error ? err.message : String(err)}`,
       });
     }
   };
@@ -81,7 +135,7 @@ export class RootErrorBoundary extends Component<
               Ứng dụng gặp sự cố hiển thị
             </h1>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Dữ liệu sổ cái trong bộ nhớ iPhone của bạn vẫn còn nguyên vẹn. Hãy xuất sao lưu khẩn cấp hoặc tải lại trang.
+              Dữ liệu sổ cái trong bộ nhớ thiết bị vẫn còn nguyên vẹn. Hãy xuất sao lưu khẩn cấp hoặc tải lại trang.
             </p>
           </div>
 
@@ -96,6 +150,13 @@ export class RootErrorBoundary extends Component<
               className="w-full min-h-[44px] rounded-2xl bg-emerald-500 text-zinc-950 font-extrabold text-sm cursor-pointer"
             >
               Xuất JSON khẩn cấp (Raw Dump)
+            </button>
+            <button
+              type="button"
+              onClick={() => void this.handleCopyEmergencyJson()}
+              className="w-full min-h-[44px] rounded-2xl bg-zinc-800/90 text-emerald-300 font-bold text-xs border border-emerald-500/30 cursor-pointer"
+            >
+              Sao chép JSON vào Clipboard
             </button>
             <button
               type="button"
@@ -119,7 +180,10 @@ export class RootErrorBoundary extends Component<
               </summary>
               <div className="mt-2 space-y-1.5 max-h-40 overflow-y-auto font-mono">
                 {recentLogs.map((log, i) => (
-                  <div key={i} className="p-2 rounded bg-black/50 border border-white/5">
+                  <div
+                    key={i}
+                    className="p-2 rounded bg-black/50 border border-white/5"
+                  >
                     <div className="text-amber-400">{log.source}</div>
                     <div className="text-zinc-300">{log.message}</div>
                   </div>

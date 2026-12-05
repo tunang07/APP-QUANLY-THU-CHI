@@ -43,8 +43,8 @@ export function BalanceCarousel({
   walletCount,
 }: BalanceCarouselProps) {
   const [slide, setSlide] = useState(0);
-  const privacyMode = useLedgerStore((s) => s.settings.privacyMode);
-  const updateSettings = useLedgerStore((s) => s.updateSettings);
+  const privacyMode = useLedgerStore((s) => s.deviceConfig.privacyMode);
+  const updateDeviceConfig = useLedgerStore((s) => s.updateDeviceConfig);
   const { triggerLight } = useHaptics();
 
   const netCashflow = cycleIncome - cycleExpense;
@@ -93,7 +93,7 @@ export function BalanceCarousel({
 
         <button
           type="button"
-          onClick={() => void updateSettings({ privacyMode: !privacyMode })}
+          onClick={() => void updateDeviceConfig({ privacyMode: !privacyMode })}
           aria-label="Ẩn/Hiện số dư"
           className="inline-flex items-center gap-1 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 cursor-pointer"
         >
@@ -130,9 +130,17 @@ export function BalanceCarousel({
                 />
                 <p className="mt-1.5 text-[11px] text-zinc-300">
                   {walletCount} ví + Hũ + Phải thu (
-                  <MoneyDisplay amount={totalReceivables} compact className="text-emerald-300 font-bold" />
+                  <MoneyDisplay
+                    amount={totalReceivables}
+                    compact
+                    className="text-emerald-300 font-bold"
+                  />
                   ) − Phải trả (
-                  <MoneyDisplay amount={totalPayables} compact className="text-rose-300 font-bold" />
+                  <MoneyDisplay
+                    amount={totalPayables}
+                    compact
+                    className="text-rose-300 font-bold"
+                  />
                   )
                 </p>
               </div>
@@ -140,7 +148,11 @@ export function BalanceCarousel({
               <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
                 <div>
                   <span className="flex items-center gap-1 text-[11px] text-zinc-300">
-                    <ArrowDownLeft size={12} weight="bold" className="text-emerald-400" />
+                    <ArrowDownLeft
+                      size={12}
+                      weight="bold"
+                      className="text-emerald-400"
+                    />
                     Tổng thu kỳ
                   </span>
                   <MoneyDisplay
@@ -151,7 +163,11 @@ export function BalanceCarousel({
                 </div>
                 <div>
                   <span className="flex items-center gap-1 text-[11px] text-zinc-300">
-                    <ArrowUpRight size={12} weight="bold" className="text-rose-400" />
+                    <ArrowUpRight
+                      size={12}
+                      weight="bold"
+                      className="text-rose-400"
+                    />
                     Tổng chi ròng
                   </span>
                   <MoneyDisplay
@@ -185,12 +201,26 @@ export function BalanceCarousel({
                 />
                 <p className="mt-1.5 text-[11px] text-zinc-300">
                   Cố định:{' '}
-                  <MoneyDisplay amount={fixedExpense} compact className="font-bold text-white" /> • Linh hoạt:{' '}
-                  <MoneyDisplay amount={discretionaryExpense} compact className="font-bold text-rose-300" />
+                  <MoneyDisplay
+                    amount={fixedExpense}
+                    compact
+                    className="font-bold text-white"
+                  />{' '}
+                  • Linh hoạt:{' '}
+                  <MoneyDisplay
+                    amount={discretionaryExpense}
+                    compact
+                    className="font-bold text-rose-300"
+                  />
                   {totalRefunds > 0 && (
                     <>
-                      {' '}• Hoàn:{' '}
-                      <MoneyDisplay amount={totalRefunds} compact className="font-bold text-emerald-300" />
+                      {' '}
+                      • Hoàn:{' '}
+                      <MoneyDisplay
+                        amount={totalRefunds}
+                        compact
+                        className="font-bold text-emerald-300"
+                      />
                     </>
                   )}
                 </p>
@@ -242,7 +272,12 @@ export function BalanceCarousel({
                 <div className="flex justify-between text-[11px] text-zinc-300">
                   <span>0% đếm trùng tài sản</span>
                   <span>
-                    Đích: <MoneyDisplay amount={totalEnvelopeTarget} compact className="text-white font-bold" />
+                    Đích:{' '}
+                    <MoneyDisplay
+                      amount={totalEnvelopeTarget}
+                      compact
+                      className="text-white font-bold"
+                    />
                   </span>
                 </div>
               </div>

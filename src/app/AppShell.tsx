@@ -1,21 +1,38 @@
-import { lazy, Suspense, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { FloatingDock } from '@/components/layout/FloatingDock';
-import { LargeHeader } from '@/components/layout/LargeHeader';
+import { LargeHeader, LargePageTitle } from '@/components/layout/LargeHeader';
 import { PwaInstallBanner } from '@/components/layout/PwaInstallBanner';
 import { PwaUpdateBanner } from '@/components/layout/PwaUpdateBanner';
 import { WidgetErrorBoundary } from '@/components/shared/ErrorBoundaries';
-import { HubTab } from '@/features/hub/HubTab';
-import { LedgerTab } from '@/features/ledger/LedgerTab';
 import { OverviewTab } from '@/features/overview/OverviewTab';
-import { QuickAddSheet } from '@/features/quick-add/QuickAddSheet';
 import { useCycleViewModel } from '@/hooks/useCycleViewModel';
 import { useUIStore, type AppTabId } from '@/stores/useUIStore';
 
-// Tách gói lazy-load các màn hình & Sheet ít mở lúc khởi động để giảm tối đa bundle khởi chạy trên Safari iOS!
+// Tách gói lazy-load các Tab phụ & toàn bộ Bottom Sheets để rút gọn bundle khởi chạy (<260KB) trên Safari iOS!
+const LedgerTabLazy = lazy(() =>
+  import('@/features/ledger/LedgerTab').then((m) => ({
+    default: m.LedgerTab,
+  }))
+);
 const AnalyticsTabLazy = lazy(() =>
   import('@/features/analytics/AnalyticsTab').then((m) => ({
     default: m.AnalyticsTab,
+  }))
+);
+const HubTabLazy = lazy(() =>
+  import('@/features/hub/HubTab').then((m) => ({
+    default: m.HubTab,
+  }))
+);
+const QuickAddSheetLazy = lazy(() =>
+  import('@/features/quick-add/QuickAddSheet').then((m) => ({
+    default: m.QuickAddSheet,
+  }))
+);
+const QuickReconcileSheetLazy = lazy(() =>
+  import('@/features/wallets/QuickReconcileSheet').then((m) => ({
+    default: m.QuickReconcileSheet,
   }))
 );
 const FinanceWrappedModalLazy = lazy(() =>
@@ -75,7 +92,7 @@ const TAB_TITLES: Record<AppTabId, { title: string; subtitle: string }> = {
   },
   analytics: {
     title: 'Phân tích',
-    subtitle: 'Chống nhiễu chi cố định & phân tích khung giờ',
+    subtitle: 'Chống nhiễu chi cố định, sự kiện & khung giờ',
   },
   hub: {
     title: 'Tiện ích',
@@ -83,10 +100,18 @@ const TAB_TITLES: Record<AppTabId, { title: string; subtitle: string }> = {
   },
 };
 
+const TabLoadingFallback = (
+  <div className="py-16 flex justify-center">
+    <div className="w-7 h-7 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
+  </div>
+);
+
 export function AppShell() {
   const {
     activeTab,
     selectedCycle,
+    quickAddOpen,
+    quickReconcileWalletId,
     inspectingAuditEntry,
     walletManagerOpen,
     wrappedModalOpen,
@@ -98,17 +123,44 @@ export function AppShell() {
     monthEndCloseOpen,
   } = useUIStore();
 
-  // Vùng trễ Hysteresis (>64px thu gọn, <32px mở lại) chống rung giật khi cuộn (trị P1-18!)
   const [headerCollapsed, setHeaderCollapsed] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const titleSentinelRef = useRef<HTMLDivElement>(null);
 
   const vm = useCycleViewModel(selectedCycle);
 
-  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    const top = e.currentTarget.scrollTop;
-    if (top > 64 && !headerCollapsed) setHeaderCollapsed(true);
-    else if (top < 32 && headerCollapsed) setHeaderCollapsed(false);
-  };
+  // IntersectionObserver trên LargePageTitle trong scroll body -> 0px layout jump (P2-01)!
+  useEffect(() => {
+    const root = scrollRef.current;
+    const sentinel = titleSentinelRef.current;
+    if (!root || !sentinel || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        setHeaderCollapsed(!entry.isIntersecting);
+      },
+      {
+        root,
+        threshold: 0,
+        rootMargin: '-44px 0px 0px 0px',
+      }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [activeTab]);
+
+  // Reset vị trí cuộn gọn gàng khi chuyển tab
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+    setHeaderCollapsed(false);
+  }, [activeTab]);
 
   const headerMeta = TAB_TITLES[activeTab];
 
@@ -119,16 +171,21 @@ export function AppShell() {
     >
       <div
         ref={scrollRef}
-        onScroll={handleScroll}
         className="flex-1 overflow-y-auto no-scrollbar overscroll-y-contain"
       >
         <LargeHeader
           title={headerMeta.title}
-          subtitle={headerMeta.subtitle}
           cycleLabel={vm.cycleWindow.label}
           collapsed={headerCollapsed}
           showCyclePicker={activeTab !== 'hub'}
         />
+
+        <div ref={titleSentinelRef}>
+          <LargePageTitle
+            title={headerMeta.title}
+            subtitle={headerMeta.subtitle}
+          />
+        </div>
 
         <PwaUpdateBanner />
         <PwaInstallBanner />
@@ -148,25 +205,23 @@ export function AppShell() {
             )}
             {activeTab === 'ledger' && (
               <WidgetErrorBoundary name="Tab Sổ cái">
-                <LedgerTab vm={vm} />
+                <Suspense fallback={TabLoadingFallback}>
+                  <LedgerTabLazy vm={vm} />
+                </Suspense>
               </WidgetErrorBoundary>
             )}
             {activeTab === 'analytics' && (
               <WidgetErrorBoundary name="Tab Phân tích">
-                <Suspense
-                  fallback={
-                    <div className="py-16 flex justify-center">
-                      <div className="w-7 h-7 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
-                    </div>
-                  }
-                >
+                <Suspense fallback={TabLoadingFallback}>
                   <AnalyticsTabLazy vm={vm} />
                 </Suspense>
               </WidgetErrorBoundary>
             )}
             {activeTab === 'hub' && (
               <WidgetErrorBoundary name="Tab Tiện ích">
-                <HubTab vm={vm} />
+                <Suspense fallback={TabLoadingFallback}>
+                  <HubTabLazy vm={vm} />
+                </Suspense>
               </WidgetErrorBoundary>
             )}
           </motion.main>
@@ -175,8 +230,16 @@ export function AppShell() {
 
       <FloatingDock />
 
-      <QuickAddSheet />
-
+      {quickAddOpen && (
+        <Suspense fallback={null}>
+          <QuickAddSheetLazy />
+        </Suspense>
+      )}
+      {quickReconcileWalletId && (
+        <Suspense fallback={null}>
+          <QuickReconcileSheetLazy />
+        </Suspense>
+      )}
       {walletManagerOpen && (
         <Suspense fallback={null}>
           <WalletManagerSheetLazy />

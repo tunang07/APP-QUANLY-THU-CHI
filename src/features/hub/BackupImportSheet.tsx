@@ -3,6 +3,7 @@ import {
   CheckCircle,
   DownloadSimple,
   FileCsv,
+  GitDiff,
   LockKey,
   ShieldCheck,
   UploadSimple,
@@ -15,6 +16,7 @@ import { Drawer } from 'vaul';
 import { usePortalContainer } from '@/components/layout/PortalContext';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { resolveActiveCycleFromSettings } from '@/domain/finance/cycleAnalytics';
 import {
   buildCsvFileSync,
   commitStagedImport,
@@ -23,25 +25,28 @@ import {
   serializeLedgerBackupSync,
   shareOrDownloadFileSafe,
   stageBackupImport,
+  type ConflictChoice,
   type StagedImportPreview,
 } from '@/lib/backup/atomicBackup';
 import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 
 /**
- * Trung tâm Sao lưu & Khôi phục Nguyên tử (Triệt tiêu P0-5 & P0-6!):
- * - Xuất JSON/CSV ĐỒNG BỘ từ In-Memory Read Model -> gọi navigator.share({ files }) trong tick 1 (không lỗi NotAllowedError trên iPhone!)
- * - Tùy chọn mã hóa file backup bằng AES-GCM 256-bit + PBKDF2 310.000 vòng
- * - Atomic Staging Import: Kiểm tra SHA-256 + Zod + Bất biến sum(postings)=0 -> Diff Preview -> Gộp theo UUID hoặc Thay thế + Snapshot Rollback!
+ * Trung tâm Sao lưu & Khôi phục Nguyên tử (HLC Merge + Verify-Then-Parse SHA-256 + AES-256-GCM):
+ * - Xuất `.json` ĐỒNG BỘ đã ký sẵn SHA-256 chuẩn FIPS 180-4 trong tick-1 (Zero iOS User Gesture Loss!).
+ * - Khôi phục kiểm tra Khóa ngoại (Referential Integrity) + phát hiện Xung đột HLC + cho chọn giữ bản máy / bản file!
+ * - TUYỆT ĐỐI không xuất hay ghi đè `deviceConfig` (PIN, Face ID, Theme, Privacy Mode, Gemini Key).
  */
 export function BackupImportSheet() {
   const portalContainer = usePortalContainer();
-  const { backupImportOpen, setBackupImportOpen } = useUIStore();
+  const { backupImportOpen, setBackupImportOpen, setSelectedCycle } =
+    useUIStore();
 
   const tenant = useLedgerStore((s) => s.tenant);
   const accounts = useLedgerStore((s) => s.accounts);
   const entries = useLedgerStore((s) => s.entries);
   const recurringBills = useLedgerStore((s) => s.recurringBills);
+  const eventBudgets = useLedgerStore((s) => s.eventBudgets);
   const quickTemplates = useLedgerStore((s) => s.quickTemplates);
   const nlpMemory = useLedgerStore((s) => s.nlpMemory);
   const settings = useLedgerStore((s) => s.settings);
@@ -54,12 +59,15 @@ export function BackupImportSheet() {
   const [encryptPassphrase, setEncryptPassphrase] = useState('');
   const [preparedEncFile, setPreparedEncFile] = useState<File | null>(null);
 
-  // Staging Import state
+  // Staging Import + HLC Conflict state
   const [pendingRawText, setPendingRawText] = useState<string | null>(null);
   const [decryptPassphrase, setDecryptPassphrase] = useState('');
   const [stagedPreview, setStagedPreview] = useState<StagedImportPreview | null>(
     null
   );
+  const [conflictChoices, setConflictChoices] = useState<
+    Record<string, ConflictChoice>
+  >({});
   const [importError, setImportError] = useState('');
   const [committing, setCommitting] = useState(false);
 
@@ -67,12 +75,13 @@ export function BackupImportSheet() {
     accounts,
     entries,
     recurringBills,
+    eventBudgets,
     quickTemplates,
     nlpMemory,
     settings,
   });
 
-  // 1. XUẤT JSON ĐỒNG BỘ (Không await trước navigator.share!)
+  // 1. XUẤT JSON ĐỒNG BỘ ĐÃ KÝ SHA-256 (0 await trước navigator.share!)
   const handleInstantJsonExport = () => {
     const { file } = serializeLedgerBackupSync(getCurrentSnapshot());
     void shareOrDownloadFileSafe(file, 'Sao lưu Sổ cái VibeVí').then((mode) => {
@@ -80,24 +89,26 @@ export function BackupImportSheet() {
       toast.success(
         mode === 'shared'
           ? 'Đã mở Share Sheet iOS — chọn "Lưu vào Tệp / iCloud Drive"!'
-          : `Đã tải xuống ${file.name}!`
+          : `Đã tải xuống ${file.name} (đã ký SHA-256)!`
       );
     });
   };
 
-  // 2. XUẤT EXCEL CSV UTF-8 BOM ĐỒNG BỘ
+  // 2. XUẤT EXCEL CSV UTF-8 BOM ĐỒNG BỘ (chống Formula Injection)
   const handleInstantCsvExport = () => {
     const file = buildCsvFileSync(accounts, entries);
-    void shareOrDownloadFileSafe(file, 'Báo cáo Excel CSV VibeVí').then((mode) => {
-      toast.success(
-        mode === 'shared'
-          ? 'Đã mở Share Sheet để lưu file Excel .CSV!'
-          : `Đã tải xuống ${file.name} (UTF-8 BOM)!`
-      );
-    });
+    void shareOrDownloadFileSafe(file, 'Báo cáo Excel CSV VibeVí').then(
+      (mode) => {
+        toast.success(
+          mode === 'shared'
+            ? 'Đã mở Share Sheet để lưu file Excel .CSV!'
+            : `Đã tải xuống ${file.name} (UTF-8 BOM)!`
+        );
+      }
+    );
   };
 
-  // 3. CHUẨN BỊ FILE MÃ HÓA AES-GCM 256-BIT (2 bước để bảo toàn User Activation trên Safari!)
+  // 3. CHUẨN BỊ FILE MÃ HÓA AES-GCM 256-BIT + AAD (2 bước bảo toàn User Activation trên Safari)
   const handlePrepareEncrypted = async () => {
     if (encryptPassphrase.trim().length < 4) {
       toast.error('Nhập mật khẩu mã hóa tối thiểu 4 ký tự');
@@ -109,7 +120,9 @@ export function BackupImportSheet() {
         encryptPassphrase.trim()
       );
       setPreparedEncFile(f);
-      toast.success('Đã mã hóa xong AES-GCM 256-bit! Bấm nút "Chia sẻ file mã hóa" ngay bên dưới.');
+      toast.success(
+        'Đã mã hóa xong AES-GCM 256-bit! Bấm nút "Chia sẻ file mã hóa" ngay bên dưới.'
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Không mã hóa được');
     }
@@ -128,7 +141,7 @@ export function BackupImportSheet() {
     });
   };
 
-  // 4. ATOMIC STAGING IMPORT — ĐỌC & KIỂM CHỨNG TRƯỚC KHI CHẠM VÀO DB!
+  // 4. ATOMIC STAGING IMPORT — Verify-Then-Parse + FK Check + HLC Conflict Detection
   const handleFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -136,11 +149,14 @@ export function BackupImportSheet() {
 
     setImportError('');
     setStagedPreview(null);
+    setConflictChoices({});
     const raw = await file.text();
 
     if (isEncryptedBackupText(raw)) {
       setPendingRawText(raw);
-      toast.info('File sao lưu có mã hóa AES-256 — vui lòng nhập mật khẩu để mở xem trước');
+      toast.info(
+        'File sao lưu có mã hóa AES-256 — vui lòng nhập mật khẩu để mở xem trước'
+      );
       return;
     }
 
@@ -148,21 +164,26 @@ export function BackupImportSheet() {
       const preview = await stageBackupImport({
         rawText: raw,
         existingEntries: entries,
+        existingAccounts: accounts,
       });
       setStagedPreview(preview);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : 'File backup không hợp lệ');
+      setImportError(
+        err instanceof Error ? err.message : 'File backup không hợp lệ'
+      );
     }
   };
 
   const handleDecryptAndStage = async () => {
     if (!pendingRawText) return;
     setImportError('');
+    setConflictChoices({});
     try {
       const preview = await stageBackupImport({
         rawText: pendingRawText,
         passphrase: decryptPassphrase,
         existingEntries: entries,
+        existingAccounts: accounts,
       });
       setStagedPreview(preview);
       setPendingRawText(null);
@@ -176,14 +197,24 @@ export function BackupImportSheet() {
     if (!stagedPreview) return;
     setCommitting(true);
     try {
-      await commitStagedImport({ tenant, staged: stagedPreview, mode });
+      await commitStagedImport({
+        tenant,
+        staged: stagedPreview,
+        mode,
+        conflictResolutions: conflictChoices,
+      });
       await hydrate(tenant);
+      const nextSettings = useLedgerStore.getState().settings;
+      setSelectedCycle(
+        resolveActiveCycleFromSettings(nextSettings.cycleAnchorDay)
+      );
       toast.success(
         mode === 'merge'
-          ? `Đã gộp thành công ${stagedPreview.newEntriesOnMerge} bút toán mới (có snapshot rollback)!`
+          ? `Đã gộp thông minh theo HLC (+${stagedPreview.newEntriesOnMerge} bút toán mới, giữ nguyên cài đặt PIN/Theme máy)!`
           : `Đã khôi phục toàn bộ ${stagedPreview.incomingEntries} bút toán (có snapshot rollback)!`
       );
       setStagedPreview(null);
+      setConflictChoices({});
       setBackupImportOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Lỗi ghi giao dịch nhập');
@@ -200,9 +231,11 @@ export function BackupImportSheet() {
         if (!o) {
           setStagedPreview(null);
           setPendingRawText(null);
+          setConflictChoices({});
           setImportError('');
         }
       }}
+      shouldScaleBackground={!portalContainer}
     >
       <Drawer.Portal container={portalContainer}>
         <Drawer.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px]" />
@@ -210,11 +243,15 @@ export function BackupImportSheet() {
           <div className="mx-auto mt-2.5 mb-2 h-1.5 w-11 rounded-full bg-zinc-400/40" />
           <div className="px-4 pb-2.5 flex items-center justify-between border-b border-subtle-border">
             <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-2">
-              <ShieldCheck size={19} weight="duotone" className="text-tone-emerald" />
+              <ShieldCheck
+                size={19}
+                weight="duotone"
+                className="text-tone-emerald"
+              />
               Sao lưu &amp; Nhập Nguyên tử ({tenant === 'demo' ? 'Demo' : 'Sổ thật'})
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Sao lưu JSON/CSV đồng bộ cho Safari iOS, mã hóa AES-256 và nhập có xem trước Diff Preview
+              Sao lưu JSON ký SHA-256 đồng bộ cho Safari iOS, mã hóa AES-256 và nhập có xem trước xung đột HLC
             </Drawer.Description>
             <button
               type="button"
@@ -230,15 +267,23 @@ export function BackupImportSheet() {
             {/* 1. Xuất nhanh đồng bộ chuẩn iOS Share Sheet */}
             <Card className="p-3.5 bg-elevated-bg space-y-2.5">
               <p className="text-xs font-extrabold text-text-main">
-                1. Xuất dữ liệu tức thì (An toàn Safari Standalone)
+                1. Xuất dữ liệu tức thì (Ký SHA-256 • An toàn Safari)
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <Button size="sm" onClick={handleInstantJsonExport}>
                   <DownloadSimple size={15} weight="bold" />
                   Xuất .JSON
                 </Button>
-                <Button size="sm" variant="secondary" onClick={handleInstantCsvExport}>
-                  <FileCsv size={15} weight="duotone" className="text-tone-emerald" />
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleInstantCsvExport}
+                >
+                  <FileCsv
+                    size={15}
+                    weight="duotone"
+                    className="text-tone-emerald"
+                  />
                   Xuất Excel .CSV
                 </Button>
               </div>
@@ -247,7 +292,11 @@ export function BackupImportSheet() {
             {/* 2. Sao lưu Mã hóa AES-GCM 256-bit */}
             <Card className="p-3.5 bg-elevated-bg space-y-2.5">
               <p className="text-xs font-extrabold text-text-main flex items-center gap-1.5">
-                <LockKey size={15} weight="duotone" className="text-tone-indigo" />
+                <LockKey
+                  size={15}
+                  weight="duotone"
+                  className="text-tone-indigo"
+                />
                 2. Sao lưu mã hóa AES-GCM 256-bit (Tùy chọn)
               </p>
               <div className="flex gap-2">
@@ -259,7 +308,7 @@ export function BackupImportSheet() {
                     setPreparedEncFile(null);
                   }}
                   placeholder="Đặt mật khẩu bảo vệ file..."
-                  className="flex-1 min-h-[42px] rounded-xl bg-card-bg border border-subtle-border px-3 text-text-main"
+                  className="flex-1 min-h-[42px] rounded-xl bg-card-bg border border-subtle-border px-3 text-base text-text-main"
                 />
                 <Button
                   size="sm"
@@ -276,15 +325,17 @@ export function BackupImportSheet() {
                   onClick={handleSharePreparedEncrypted}
                 >
                   <DownloadSimple size={15} weight="bold" />
-                  <span className="truncate">Chia sẻ {preparedEncFile.name}</span>
+                  <span className="truncate">
+                    Chia sẻ {preparedEncFile.name}
+                  </span>
                 </Button>
               )}
             </Card>
 
-            {/* 3. Atomic Staging Import (Diff Preview + Merge / Replace) */}
+            {/* 3. Atomic Staging Import (Diff Preview + HLC Conflict Picker) */}
             <Card className="p-3.5 bg-elevated-bg space-y-2.5">
               <p className="text-xs font-extrabold text-text-main">
-                3. Khôi phục từ file .JSON (Có Diff Preview &amp; Rollback)
+                3. Khôi phục từ file .JSON (HLC Merge &amp; Rollback)
               </p>
               <input
                 ref={fileInputRef}
@@ -314,9 +365,12 @@ export function BackupImportSheet() {
                       value={decryptPassphrase}
                       onChange={(e) => setDecryptPassphrase(e.target.value)}
                       placeholder="Mật khẩu giải mã..."
-                      className="flex-1 min-h-[40px] rounded-xl bg-card-bg border border-subtle-border px-3 text-text-main"
+                      className="flex-1 min-h-[40px] rounded-xl bg-card-bg border border-subtle-border px-3 text-base text-text-main"
                     />
-                    <Button size="sm" onClick={() => void handleDecryptAndStage()}>
+                    <Button
+                      size="sm"
+                      onClick={() => void handleDecryptAndStage()}
+                    >
                       Giải mã
                     </Button>
                   </div>
@@ -325,7 +379,11 @@ export function BackupImportSheet() {
 
               {importError && (
                 <div className="rounded-xl bg-rose-500/12 border border-rose-500/35 p-3 text-xs text-tone-rose flex items-start gap-2">
-                  <Warning size={16} weight="fill" className="shrink-0 mt-0.5" />
+                  <Warning
+                    size={16}
+                    weight="fill"
+                    className="shrink-0 mt-0.5"
+                  />
                   <span>{importError}</span>
                 </div>
               )}
@@ -335,7 +393,11 @@ export function BackupImportSheet() {
                   <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs space-y-1">
                     <p className="font-extrabold text-tone-emerald flex items-center gap-1.5">
                       <CheckCircle size={15} weight="fill" />
-                      Kiểm chứng hợp lệ 100% (Bất biến Sổ cái Kép = 0)
+                      Kiểm chứng hợp lệ 100% (
+                      {stagedPreview.checksumVerified
+                        ? 'SHA-256 OK'
+                        : 'Cấu trúc OK'}{' '}
+                      • Σ = 0)
                     </p>
                     <p className="text-text-sub">
                       Bản sao lưu lúc:{' '}
@@ -350,13 +412,66 @@ export function BackupImportSheet() {
                     </p>
                   </div>
 
+                  {/* Bộ chọn xử lý xung đột HLC nếu cùng ID nhưng sửa khác nhau giữa iPhone & Laptop */}
+                  {stagedPreview.conflicts.length > 0 && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-2">
+                      <p className="text-xs font-extrabold text-tone-amber flex items-center gap-1.5">
+                        <GitDiff size={15} weight="bold" />
+                        Phát hiện {stagedPreview.conflicts.length} bút toán sửa đồng thời (2 thiết bị)
+                      </p>
+                      <div className="max-h-40 overflow-y-auto space-y-2">
+                        {stagedPreview.conflicts.slice(0, 8).map((c) => {
+                          const choice =
+                            conflictChoices[c.entryId] ?? 'hlc_auto';
+                          return (
+                            <div
+                              key={c.entryId}
+                              className="rounded-xl bg-card-bg border border-subtle-border p-2.5 text-[11px] space-y-1.5"
+                            >
+                              <p className="font-bold text-text-main truncate">
+                                Máy: &ldquo;{c.local.note}&rdquo; ↔ File: &ldquo;{c.incoming.note}&rdquo;
+                              </p>
+                              <div className="grid grid-cols-3 gap-1">
+                                {(
+                                  [
+                                    { id: 'hlc_auto', label: 'HLC mới nhất' },
+                                    { id: 'keep_local', label: 'Giữ máy này' },
+                                    { id: 'use_incoming', label: 'Dùng file' },
+                                  ] as const
+                                ).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setConflictChoices((prev) => ({
+                                        ...prev,
+                                        [c.entryId]: opt.id,
+                                      }))
+                                    }
+                                    className={`py-1 rounded-lg font-bold border cursor-pointer ${
+                                      choice === opt.id
+                                        ? 'bg-emerald-500/15 border-emerald-500 text-tone-emerald'
+                                        : 'bg-elevated-bg border-subtle-border text-text-sub'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 gap-2">
                     <Button
                       size="sm"
                       disabled={committing}
                       onClick={() => void handleCommitImport('merge')}
                     >
-                      Gộp theo UUID
+                      Gộp theo HLC
                     </Button>
                     <Button
                       size="sm"

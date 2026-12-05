@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Archive,
   ArrowsLeftRight,
@@ -18,10 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { VIETNAM_BANK_REGISTRY } from '@/db/v2/presets';
 import { resolveCycleKeyForDate } from '@/domain/finance/budgetCycle';
-import {
-  buildAdjustmentEntry,
-  buildTransferEntry,
-} from '@/domain/ledger/builders';
+import { buildAdjustmentEntry } from '@/domain/ledger/builders';
 import type { LedgerAccount } from '@/domain/ledger/types';
 import { uuidv7 } from '@/domain/ledger/uuidv7';
 import { useMoney } from '@/hooks/useMoney';
@@ -46,6 +43,7 @@ export function WalletManagerSheet() {
   const addEntry = useLedgerStore((s) => s.addEntry);
   const saveAccount = useLedgerStore((s) => s.saveAccount);
   const toggleArchiveAccount = useLedgerStore((s) => s.toggleArchiveAccount);
+  const settleCreditCard = useLedgerStore((s) => s.settleCreditCard);
   const { formatMoney } = useMoney();
 
   const [mode, setMode] = useState<PanelMode>('wallets');
@@ -54,12 +52,13 @@ export function WalletManagerSheet() {
   const [statementBalInput, setStatementBalInput] = useState('');
   const [payAmountInput, setPayAmountInput] = useState('');
   const [paySourceWalletId, setPaySourceWalletId] = useState('wallet_vtb');
+  const submittingRef = useRef(false);
 
   // Form tạo ví
   const [presetCode, setPresetCode] = useState('VTB');
   const [walletName, setWalletName] = useState('VietinBank');
   const [openingBalStr, setOpeningBalStr] = useState('0');
-  const [creditLimitStr, setCreditLimitStr] = useState('3000000');
+  const [creditLimitStr, setCreditLimitStr] = useState('15000000');
   const [statementDayStr, setStatementDayStr] = useState('10');
 
   // Form tạo danh mục
@@ -79,14 +78,15 @@ export function WalletManagerSheet() {
     VIETNAM_BANK_REGISTRY[0];
 
   const handleReconcile = async () => {
-    if (!selectedWallet) return;
-    const actualBank = Math.round(Number(actualBankBalanceStr));
-    if (!Number.isSafeInteger(actualBank)) {
+    if (!selectedWallet || submittingRef.current) return;
+    const isCredit = selectedWallet.walletSubType === 'credit';
+    const rawNum = Math.round(Number(actualBankBalanceStr));
+    if (actualBankBalanceStr.trim() === '' || !Number.isSafeInteger(rawNum)) {
       toast.error('Số dư thực tế không hợp lệ');
       return;
     }
 
-    // Đối soát theo Tổng số dư trên App Ngân hàng (gồm cả các Hũ tích lũy gắn ví mẹ!)
+    const actualBank = isCredit ? -Math.abs(rawNum) : rawNum;
     const currentBankBook =
       derived.walletBankTotals.get(selectedWallet.id) ?? 0;
     const diff = actualBank - currentBankBook;
@@ -96,20 +96,26 @@ export function WalletManagerSheet() {
       return;
     }
 
-    const nowTs = Date.now();
-    const entry = buildAdjustmentEntry({
-      walletAccountId: selectedWallet.id,
-      deltaAmount: diff,
-      occurredAt: nowTs,
-      budgetCycle: resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay),
-      note: `Đối soát số dư thực tế ${selectedWallet.name}`,
-    });
+    submittingRef.current = true;
+    try {
+      const nowTs = Date.now();
+      const entry = buildAdjustmentEntry({
+        walletAccountId: selectedWallet.id,
+        deltaAmount: diff,
+        occurredAt: nowTs,
+        budgetCycle: resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay),
+        clientRequestId: uuidv7(),
+        note: `Đối soát số dư thực tế ${selectedWallet.name}`,
+      });
 
-    await addEntry(entry, `Hoàn tác đối soát ${selectedWallet.name}`);
-    toast.success(
-      `Đã tạo bút toán đối soát ${formatMoney(diff, { showSign: true })} — khớp 100%!`
-    );
-    setMode('wallets');
+      await addEntry(entry, `Hoàn tác đối soát ${selectedWallet.name}`);
+      toast.success(
+        `Đã tạo bút toán đối soát ${formatMoney(diff, { showSign: true })} — khớp 100%!`
+      );
+      setMode('wallets');
+    } finally {
+      submittingRef.current = false;
+    }
   };
 
   const handleSaveStatementBalance = async () => {
@@ -121,80 +127,90 @@ export function WalletManagerSheet() {
     toast.success(`Đã cập nhật dư nợ sao kê đến hạn: ${formatMoney(stmt)}`);
   };
 
+  // Tất toán Thẻ Tín dụng nguyên tử 1 Dexie transaction + 1 Command Undo!
   const handleSettleCredit = async () => {
-    if (!selectedWallet) return;
+    if (!selectedWallet || submittingRef.current) return;
     const payAmt = Math.round(Number(payAmountInput) || 0);
     if (payAmt <= 0) {
       toast.error('Nhập số tiền thanh toán thẻ > 0đ');
       return;
     }
-    const nowTs = Date.now();
-    const cycle = resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay);
-    const entry = buildTransferEntry({
-      amount: payAmt,
-      fromAccountId: paySourceWalletId,
-      toAccountId: selectedWallet.id,
-      occurredAt: nowTs,
-      budgetCycle: cycle,
-      note: `Tất toán ${selectedWallet.name}`,
-      tags: ['#tatToanThe'],
-    });
-    await addEntry(entry, `Hoàn tác tất toán ${selectedWallet.name}`);
 
-    const prevStmt = selectedWallet.statementBalance ?? 0;
-    const nextStmt = Math.max(0, prevStmt - payAmt);
-    await saveAccount({ ...selectedWallet, statementBalance: nextStmt });
-
-    toast.success(
-      `Đã tất toán ${formatMoney(payAmt)} vào ${selectedWallet.name}!`
-    );
-    setMode('wallets');
+    submittingRef.current = true;
+    try {
+      const nowTs = Date.now();
+      const cycle = resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay);
+      await settleCreditCard({
+        creditWallet: selectedWallet,
+        sourceWalletId: paySourceWalletId,
+        amount: payAmt,
+        occurredAt: nowTs,
+        budgetCycle: cycle,
+        clientRequestId: uuidv7(),
+      });
+      toast.success(
+        `Đã tất toán ${formatMoney(payAmt)} vào ${selectedWallet.name}!`
+      );
+      setMode('wallets');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Lỗi tất toán thẻ');
+    } finally {
+      submittingRef.current = false;
+    }
   };
 
   const handleCreateWallet = async () => {
+    if (submittingRef.current) return;
     if (!walletName.trim()) {
       toast.error('Vui lòng nhập tên ví');
       return;
     }
-    const id = `wallet_${uuidv7().slice(0, 8)}`;
-    const nowTs = Date.now();
-    await saveAccount({
-      id,
-      name: walletName.trim(),
-      type: 'asset_wallet',
-      walletSubType: chosenPreset.walletSubType,
-      bankCode: chosenPreset.code,
-      creditLimit:
-        chosenPreset.walletSubType === 'credit'
-          ? Math.round(Number(creditLimitStr) || 3_000_000)
+
+    submittingRef.current = true;
+    try {
+      const id = `wallet_${uuidv7().slice(0, 8)}`;
+      const nowTs = Date.now();
+      const isCredit = chosenPreset.walletSubType === 'credit';
+      await saveAccount({
+        id,
+        name: walletName.trim(),
+        type: 'asset_wallet',
+        walletSubType: chosenPreset.walletSubType,
+        bankCode: chosenPreset.code,
+        creditLimit: isCredit
+          ? Math.round(Number(creditLimitStr) || 15_000_000)
           : undefined,
-      statementDay:
-        chosenPreset.walletSubType === 'credit'
+        statementDay: isCredit
           ? Math.min(31, Math.max(1, Math.round(Number(statementDayStr) || 10)))
           : undefined,
-      color: chosenPreset.color,
-      icon: chosenPreset.icon,
-      sortOrder: wallets.length + 1,
-      createdAt: nowTs,
-      archivedAt: null,
-    });
+        color: chosenPreset.color,
+        icon: chosenPreset.icon,
+        sortOrder: wallets.length + 1,
+        createdAt: nowTs,
+        archivedAt: null,
+      });
 
-    const openBal = Math.round(Number(openingBalStr) || 0);
-    if (openBal !== 0) {
-      await addEntry(
-        buildAdjustmentEntry({
-          walletAccountId: id,
-          deltaAmount: openBal,
-          isOpening: true,
-          occurredAt: nowTs,
-          budgetCycle: resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay),
-          note: `Số dư đầu kỳ ${walletName.trim()}`,
-        })
-      );
+      const rawOpenBal = Math.round(Number(openingBalStr) || 0);
+      const signedOpenBal = isCredit ? -Math.abs(rawOpenBal) : rawOpenBal;
+      if (signedOpenBal !== 0) {
+        await addEntry(
+          buildAdjustmentEntry({
+            walletAccountId: id,
+            deltaAmount: signedOpenBal,
+            isOpening: true,
+            occurredAt: nowTs,
+            budgetCycle: resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay),
+            clientRequestId: uuidv7(),
+            note: `Số dư đầu kỳ ${walletName.trim()}`,
+          })
+        );
+      }
+
+      toast.success(`Đã thêm ví ${walletName.trim()}!`);
+      setMode('wallets');
+    } finally {
+      submittingRef.current = false;
     }
-
-    toast.success(`Đã thêm ví ${walletName.trim()}!`);
-    setMode('wallets');
   };
 
   const handleCreateCategory = async () => {
@@ -226,6 +242,16 @@ export function WalletManagerSheet() {
     setMode('categories');
   };
 
+  const reconcileIsCredit = selectedWallet?.walletSubType === 'credit';
+  const reconcileBookTotal = selectedWallet
+    ? (derived.walletBankTotals.get(selectedWallet.id) ?? 0)
+    : 0;
+  const reconcilePreviewDelta = selectedWallet
+    ? (reconcileIsCredit
+        ? -Math.abs(Math.round(Number(actualBankBalanceStr) || 0))
+        : Math.round(Number(actualBankBalanceStr) || 0)) - reconcileBookTotal
+    : 0;
+
   return (
     <Drawer.Root
       open={walletManagerOpen}
@@ -247,7 +273,7 @@ export function WalletManagerSheet() {
               {mode === 'categories' && 'Danh mục & Ngân sách con'}
               {mode === 'reconcile' && 'Đối soát số dư thực tế'}
               {mode === 'settle_credit' && 'Sao kê & Tất toán Thẻ'}
-              {mode === 'create_wallet' && 'Thêm Ví / Ngân hàng VN'}
+              {mode === 'create_wallet' && 'Thêm Ví / Ngân hàng'}
               {mode === 'create_category' && 'Thêm Danh mục mới'}
             </Drawer.Title>
             <Drawer.Description className="sr-only">
@@ -267,7 +293,6 @@ export function WalletManagerSheet() {
             </button>
           </div>
 
-          {/* Thanh chuyển Ví <-> Danh mục */}
           {(mode === 'wallets' || mode === 'categories') && (
             <div className="px-4 pt-3">
               <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-elevated-bg">
@@ -374,11 +399,14 @@ export function WalletManagerSheet() {
                                     const stmt = w.statementBalance ?? 0;
                                     setSelectedWallet(w);
                                     setStatementBalInput(String(stmt));
-                                    setPayAmountInput(String(stmt > 0 ? stmt : curDebt));
+                                    setPayAmountInput(
+                                      String(stmt > 0 ? stmt : curDebt)
+                                    );
                                     const defaultSrc =
                                       wallets.find(
                                         (x) =>
-                                          x.id === 'wallet_vtb' && x.archivedAt === null
+                                          x.id === 'wallet_vtb' &&
+                                          x.archivedAt === null
                                       )?.id ??
                                       wallets.find(
                                         (x) =>
@@ -400,7 +428,11 @@ export function WalletManagerSheet() {
                                   type="button"
                                   onClick={() => {
                                     setSelectedWallet(w);
-                                    setActualBankBalanceStr(String(bankTotal));
+                                    setActualBankBalanceStr(
+                                      w.walletSubType === 'credit'
+                                        ? String(Math.abs(Math.min(0, bankTotal)))
+                                        : String(bankTotal)
+                                    );
                                     setMode('reconcile');
                                   }}
                                   className="inline-flex items-center gap-1 text-[11px] font-bold text-tone-emerald cursor-pointer"
@@ -499,10 +531,15 @@ export function WalletManagerSheet() {
                     />
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-text-sub">Tổng dư nợ hiện tại (Current):</span>
+                    <span className="text-text-sub">
+                      Tổng dư nợ hiện tại (Current):
+                    </span>
                     <MoneyDisplay
                       amount={Math.abs(
-                        Math.min(0, derived.walletAvailableTotals.get(selectedWallet.id) ?? 0)
+                        Math.min(
+                          0,
+                          derived.walletAvailableTotals.get(selectedWallet.id) ?? 0
+                        )
                       )}
                       className="font-extrabold text-tone-rose"
                     />
@@ -519,7 +556,7 @@ export function WalletManagerSheet() {
                       inputMode="numeric"
                       value={statementBalInput}
                       onChange={(e) => setStatementBalInput(e.target.value)}
-                      className="flex-1 min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 font-bold tabular-money text-text-main"
+                      className="flex-1 min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base font-bold tabular-money text-text-main"
                     />
                     <Button
                       size="sm"
@@ -538,7 +575,7 @@ export function WalletManagerSheet() {
                   <select
                     value={paySourceWalletId}
                     onChange={(e) => setPaySourceWalletId(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-sm font-bold text-text-main"
+                    className="w-full min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base font-bold text-text-main"
                   >
                     {wallets
                       .filter(
@@ -617,9 +654,17 @@ export function WalletManagerSheet() {
                     {selectedWallet.icon} {selectedWallet.name}
                   </p>
                   <div className="flex justify-between">
-                    <span className="text-text-sub">Số dư App NH trên sổ (gồm Hũ con):</span>
+                    <span className="text-text-sub">
+                      {reconcileIsCredit
+                        ? 'Dư nợ hiện tại trên sổ:'
+                        : 'Số dư App NH trên sổ (gồm Hũ con):'}
+                    </span>
                     <MoneyDisplay
-                      amount={derived.walletBankTotals.get(selectedWallet.id) ?? 0}
+                      amount={
+                        reconcileIsCredit
+                          ? Math.abs(Math.min(0, reconcileBookTotal))
+                          : reconcileBookTotal
+                      }
                       className="font-extrabold text-text-main"
                     />
                   </div>
@@ -627,7 +672,9 @@ export function WalletManagerSheet() {
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-text-main block">
-                    Nhập số dư thực tế đang hiện trên App Ngân hàng / trong túi:
+                    {reconcileIsCredit
+                      ? 'Nhập tổng dư nợ thực tế trên App Ngân hàng (nhập số dương):'
+                      : 'Nhập số dư thực tế đang hiện trên App Ngân hàng / trong túi:'}
                   </label>
                   <input
                     type="number"
@@ -639,11 +686,7 @@ export function WalletManagerSheet() {
                   <p className="text-xs text-text-sub">
                     Chênh lệch cần điều chỉnh:{' '}
                     <strong className="text-tone-emerald tabular-money">
-                      {formatMoney(
-                        (Number(actualBankBalanceStr) || 0) -
-                          (derived.walletBankTotals.get(selectedWallet.id) ?? 0),
-                        { showSign: true }
-                      )}
+                      {formatMoney(reconcilePreviewDelta, { showSign: true })}
                     </strong>
                     . Ghi vào bút toán <code className="font-semibold">adjustment</code> — không làm lệch báo cáo ăn tiêu.
                   </p>
@@ -692,7 +735,7 @@ export function WalletManagerSheet() {
                   value={walletName}
                   onChange={(e) => setWalletName(e.target.value)}
                   placeholder="Tên ví hiển thị"
-                  className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-text-main"
+                  className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-base text-text-main"
                 />
 
                 <input
@@ -700,27 +743,33 @@ export function WalletManagerSheet() {
                   inputMode="numeric"
                   value={openingBalStr}
                   onChange={(e) => setOpeningBalStr(e.target.value)}
-                  placeholder="Số dư đầu kỳ (VND)"
-                  className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 font-bold tabular-money text-text-main"
+                  placeholder={
+                    chosenPreset.walletSubType === 'credit'
+                      ? 'Dư nợ đầu kỳ nếu có (nhập số dương VND)'
+                      : 'Số dư đầu kỳ (VND)'
+                  }
+                  className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-base font-bold tabular-money text-text-main"
                 />
 
                 {chosenPreset.walletSubType === 'credit' && (
                   <div className="grid grid-cols-2 gap-2">
                     <input
                       type="number"
+                      inputMode="numeric"
                       value={creditLimitStr}
                       onChange={(e) => setCreditLimitStr(e.target.value)}
                       placeholder="Hạn mức (VND)"
-                      className="min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 font-bold tabular-money text-text-main"
+                      className="min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base font-bold tabular-money text-text-main"
                     />
                     <input
                       type="number"
+                      inputMode="numeric"
                       min={1}
                       max={31}
                       value={statementDayStr}
                       onChange={(e) => setStatementDayStr(e.target.value)}
                       placeholder="Ngày sao kê"
-                      className="min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 font-bold tabular-money text-text-main"
+                      className="min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base font-bold tabular-money text-text-main"
                     />
                   </div>
                 )}
@@ -777,17 +826,18 @@ export function WalletManagerSheet() {
                     value={catName}
                     onChange={(e) => setCatName(e.target.value)}
                     placeholder="Tên danh mục (VD: Thú cưng, Đầu tư)"
-                    className="min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-text-main"
+                    className="min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-base text-text-main"
                   />
                 </div>
 
                 {catType === 'expense' && (
                   <input
                     type="number"
+                    inputMode="numeric"
                     value={catBudgetStr}
                     onChange={(e) => setCatBudgetStr(e.target.value)}
                     placeholder="Hạn mức ngân sách kỳ (VND)"
-                    className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 font-bold tabular-money text-text-main"
+                    className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-base font-bold tabular-money text-text-main"
                   />
                 )}
 
@@ -796,7 +846,7 @@ export function WalletManagerSheet() {
                   value={catKeywords}
                   onChange={(e) => setCatKeywords(e.target.value)}
                   placeholder="Từ khóa NLP (ngăn bằng dấu phẩy)"
-                  className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-text-main"
+                  className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-base text-text-main"
                 />
 
                 <Button
@@ -804,6 +854,7 @@ export function WalletManagerSheet() {
                   className="w-full"
                   onClick={() => void handleCreateCategory()}
                 >
+                  <Check size={17} weight="bold" />
                   Lưu danh mục
                 </Button>
               </div>

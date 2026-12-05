@@ -132,7 +132,7 @@ export function SankeyCashflowCard({ graph }: SankeyCashflowCardProps) {
 
   if (!layout) return null;
 
-  const linkPath = sankeyLinkHorizontal();
+  const linkPath = sankeyLinkHorizontal<SNode, SLink>();
   const groupedRest = graph?.groupedRestItems ?? [];
 
   return (
@@ -166,7 +166,7 @@ export function SankeyCashflowCard({ graph }: SankeyCashflowCardProps) {
         >
           <g fill="none">
             {layout.links.map((link, idx) => {
-              const d = linkPath(link as never);
+              const d = linkPath(link);
               if (!d) return null;
               return (
                 <path

@@ -1,10 +1,9 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  ChatText,
   CheckCircle,
   Copy,
   HandCoins,
-  Plus,
-  QrCode,
   ShareNetwork,
   UsersThree,
   X,
@@ -16,10 +15,6 @@ import { usePortalContainer } from '@/components/layout/PortalContext';
 import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import {
-  buildVerifiedVietQrPayload,
-  VIETNAM_BANK_REGISTRY,
-} from '@/db/v2/presets';
 import { resolveCycleKeyForDate } from '@/domain/finance/budgetCycle';
 import {
   buildDebtIssueEntry,
@@ -37,11 +32,10 @@ interface DebtSplitSectionProps {
   vm: CycleViewModel;
 }
 
-const FUNNY_REMINDERS = [
-  'Cứu đói cuối kỳ, cho mình xin lại {amount} vụ "{note}" nha bro 🥺🍜',
-  'Tinh tinh! Ví đang thở oxy, truyền gấp {amount} tiền "{note}" nhé người đẹp ✨',
-  'Nhắc nhẹ tình thương mến thương khoản {amount} ({note}) kẻo trôi tin nhắn nè 💸',
-  'Đầu tư cho tình bạn bền vững bằng cách hoàn lại {amount} ({note}) nha 😂',
+const POLITE_REMINDERS = [
+  'Chào {name}, mình gửi lại khoản ứng trước {amount} để tiện đối chiếu cuối tháng nhé!',
+  'Nhắc nhẹ {name} khoản {amount} hôm trước mình thanh toán giúp kẻo trôi tin nhắn nhé.',
+  'Gửi {name} số tiền cần tất toán là {amount} — lúc nào tiện chuyển giúp mình nha, cảm ơn nhiều!',
 ];
 
 async function safeCopyClipboard(text: string): Promise<boolean> {
@@ -56,12 +50,16 @@ async function safeCopyClipboard(text: string): Promise<boolean> {
   return false;
 }
 
+/**
+ * Sổ nợ Sổ cái Kép & Chia hóa đơn nhóm (thuần Shadow Ledger — 0% cấu hình ngân hàng phức tạp):
+ * - Hỗ trợ chia bill theo mọi danh mục & tất toán từng phần vô hạn lần.
+ * - Hỗ trợ nhắn nhắc nhẹ lịch sự cho đồng nghiệp / bạn bè qua Copy hoặc Web Share.
+ */
 export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
   const portalContainer = usePortalContainer();
   const { activeWallets, activeCategories, activeCounterparties, derived, settings } = vm;
   const addEntry = useLedgerStore((s) => s.addEntry);
   const saveAccount = useLedgerStore((s) => s.saveAccount);
-  const updateSettings = useLedgerStore((s) => s.updateSettings);
   const { formatMoney } = useMoney();
 
   // State cho Sheet Chia bill / Ghi nợ 1-1
@@ -71,15 +69,15 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
   const [totalBillStr, setTotalBillStr] = useState('400000');
   const [myShareStr, setMyShareStr] = useState('100000');
   const [splitCategoryId, setSplitCategoryId] = useState('cat_food');
-  const [friendsCsv, setFriendsCsv] = useState('Minh, Hương, Nam');
+  const [friendsCsv, setFriendsCsv] = useState('Anh Tuấn, Chị Lan');
   const [payWalletId, setPayWalletId] = useState(
-    activeWallets[0]?.id ?? 'wallet_mb'
+    activeWallets[0]?.id ?? 'wallet_vtb'
   );
   const [singleType, setSingleType] = useState<'lent' | 'borrowed'>('lent');
   const [singlePerson, setSinglePerson] = useState('');
-  const [singleAmountStr, setSingleAmountStr] = useState('100000');
+  const [singleAmountStr, setSingleAmountStr] = useState('200000');
 
-  // State cho Thu/Trả từng phần (Partial Repayment — trị P1-7!)
+  // State cho Thu/Trả từng phần (Partial Repayment)
   const [settleTarget, setSettleTarget] = useState<{
     account: LedgerAccount;
     remaining: number;
@@ -87,26 +85,19 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
   } | null>(null);
   const [settleAmountStr, setSettleAmountStr] = useState('');
   const [settleWalletId, setSettleWalletId] = useState(
-    activeWallets[0]?.id ?? 'wallet_momo'
+    activeWallets[0]?.id ?? 'wallet_vtb'
   );
 
-  // State cho Thẻ nhắc nợ VietQR (Chế độ Minh họa có Watermark HOẶC STK thật kiểm chứng EMVCo CRC-16)
-  const [qrTarget, setQrTarget] = useState<{
+  // State cho Nhắc nhẹ lịch sự (thuần tin nhắn & chia sẻ)
+  const [remindTarget, setRemindTarget] = useState<{
     account: LedgerAccount;
     remaining: number;
   } | null>(null);
   const [quoteIdx, setQuoteIdx] = useState(0);
-  const [bankId, setBankId] = useState(settings.vietQrConfig?.bankId ?? 'MB');
-  const [accountNo, setAccountNo] = useState(
-    settings.vietQrConfig?.accountNo ?? ''
-  );
-  const [accountName, setAccountName] = useState(
-    settings.vietQrConfig?.accountName ?? settings.userName.toUpperCase()
-  );
+  const submittingRef = useRef(false);
 
   const expenseCategories = activeCategories.filter((c) => c.type === 'expense');
 
-  // Danh sách đối tác đang còn dư nợ khác 0 (tự động suy ra từ Sổ cái Kép — 0% lệch!)
   const openBalances = activeCounterparties
     .map((acc) => {
       const bal = derived.accountBalances.get(acc.id) ?? 0;
@@ -138,180 +129,150 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
   };
 
   const handleSubmitDebtOrSplit = async () => {
-    const nowTs = Date.now();
-    const cycle = resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay);
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      const nowTs = Date.now();
+      const cycle = resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay);
+      const effectiveWallet = payWalletId || activeWallets[0]?.id || 'wallet_vtb';
 
-    if (formMode === 'single') {
-      const amt = Math.round(Number(singleAmountStr));
-      if (!singlePerson.trim() || amt <= 0) {
-        toast.error('Nhập tên bạn bè và số tiền > 0đ');
+      if (formMode === 'single') {
+        const amt = Math.round(Number(singleAmountStr));
+        if (!singlePerson.trim() || amt <= 0) {
+          toast.error('Nhập tên đối tác và số tiền > 0đ');
+          return;
+        }
+        const cp = await findOrCreateCounterparty(
+          singlePerson,
+          singleType === 'lent' ? 'receivable' : 'payable'
+        );
+        const entry = buildDebtIssueEntry({
+          direction: singleType,
+          amount: amt,
+          walletAccountId: effectiveWallet,
+          counterpartyAccountId: cp.id,
+          counterpartyName: cp.name,
+          occurredAt: nowTs,
+          budgetCycle: cycle,
+          clientRequestId: uuidv7(),
+          note:
+            billNote.trim() ||
+            (singleType === 'lent' ? `Cho ${cp.name} vay` : `Vay của ${cp.name}`),
+        });
+        await addEntry(entry);
+        toast.success(
+          `Đã ghi bút toán nợ kép với ${cp.name} (${formatMoney(amt)}) — số dư ví đã cân bằng!`
+        );
+        setSplitSheetOpen(false);
         return;
       }
-      const cp = await findOrCreateCounterparty(
-        singlePerson,
-        singleType === 'lent' ? 'receivable' : 'payable'
-      );
-      const entry = buildDebtIssueEntry({
-        direction: singleType,
-        amount: amt,
-        walletAccountId: payWalletId,
-        counterpartyAccountId: cp.id,
-        counterpartyName: cp.name,
+
+      const totalBill = Math.round(Number(totalBillStr));
+      const myShare = Math.max(0, Math.round(Number(myShareStr) || 0));
+      const friendNames = friendsCsv
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      if (totalBill <= myShare || friendNames.length === 0) {
+        toast.error('Tổng bill phải lớn hơn phần của bạn và có ít nhất 1 người');
+        return;
+      }
+
+      const friendsTotal = totalBill - myShare;
+      const basePerFriend = Math.floor(friendsTotal / friendNames.length);
+      let remainder = friendsTotal - basePerFriend * friendNames.length;
+
+      const friendShares: Array<{
+        counterpartyAccountId: string;
+        counterpartyName: string;
+        amount: number;
+      }> = [];
+
+      for (const name of friendNames) {
+        const cp = await findOrCreateCounterparty(name, 'receivable');
+        const share = basePerFriend + (remainder > 0 ? 1 : 0);
+        if (remainder > 0) remainder -= 1;
+        friendShares.push({
+          counterpartyAccountId: cp.id,
+          counterpartyName: cp.name,
+          amount: share,
+        });
+      }
+
+      const entry = buildSplitBillEntry({
+        walletAccountId: effectiveWallet,
+        categoryAccountId: splitCategoryId,
+        behavior: 'discretionary',
+        myShare,
+        friendShares,
         occurredAt: nowTs,
         budgetCycle: cycle,
-        note:
-          billNote.trim() ||
-          (singleType === 'lent' ? `Cho ${cp.name} vay` : `Vay của ${cp.name}`),
+        clientRequestId: uuidv7(),
+        note: billNote.trim() || 'Chia hóa đơn nhóm',
       });
+
       await addEntry(entry);
       toast.success(
-        `Đã ghi bút toán nợ kép với ${cp.name} (${formatMoney(amt)}) — số dư ví đã cân bằng!`
+        `Đã tạo 1 bút toán chia bill chuẩn kép (${friendShares.length} người)!`
       );
       setSplitSheetOpen(false);
-      return;
+    } finally {
+      submittingRef.current = false;
     }
-
-    // Chế độ Chia hóa đơn nhóm: 1 LedgerEntry đa bút toán với DANH MỤC TỰ CHỌN!
-    const totalBill = Math.round(Number(totalBillStr));
-    const myShare = Math.max(0, Math.round(Number(myShareStr) || 0));
-    const friendNames = friendsCsv
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    if (totalBill <= myShare || friendNames.length === 0) {
-      toast.error('Tổng bill phải lớn hơn phần của bạn và có ít nhất 1 người bạn');
-      return;
-    }
-
-    const friendsTotal = totalBill - myShare;
-    const basePerFriend = Math.floor(friendsTotal / friendNames.length);
-    let remainder = friendsTotal - basePerFriend * friendNames.length;
-
-    const friendShares: Array<{
-      counterpartyAccountId: string;
-      counterpartyName: string;
-      amount: number;
-    }> = [];
-
-    for (const name of friendNames) {
-      const cp = await findOrCreateCounterparty(name, 'receivable');
-      const share = basePerFriend + (remainder > 0 ? 1 : 0);
-      if (remainder > 0) remainder -= 1;
-      friendShares.push({
-        counterpartyAccountId: cp.id,
-        counterpartyName: cp.name,
-        amount: share,
-      });
-    }
-
-    const entry = buildSplitBillEntry({
-      walletAccountId: payWalletId,
-      categoryAccountId: splitCategoryId,
-      behavior: 'discretionary',
-      myShare,
-      friendShares,
-      occurredAt: nowTs,
-      budgetCycle: cycle,
-      note: billNote.trim() || 'Chia hóa đơn nhóm',
-    });
-
-    await addEntry(entry);
-    toast.success(
-      `Đã tạo 1 bút toán chia bill chuẩn kép (${friendShares.length} người bạn)!`
-    );
-    setSplitSheetOpen(false);
   };
 
   const handleConfirmPartialSettle = async () => {
-    if (!settleTarget) return;
+    if (!settleTarget || submittingRef.current) return;
     const amt = Math.round(Number(settleAmountStr));
     if (amt <= 0) {
       toast.error('Số tiền tất toán phải lớn hơn 0đ');
       return;
     }
 
-    const nowTs = Date.now();
-    const cycle = resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay);
-    const entry = buildDebtSettleEntry({
-      direction: settleTarget.direction,
-      amount: amt,
-      walletAccountId: settleWalletId,
-      counterpartyAccountId: settleTarget.account.id,
-      counterpartyName: settleTarget.account.name,
-      occurredAt: nowTs,
-      budgetCycle: cycle,
-      note:
-        settleTarget.direction === 'collect'
-          ? `${settleTarget.account.name} trả nợ`
-          : `Trả nợ ${settleTarget.account.name}`,
-    });
+    submittingRef.current = true;
+    try {
+      const nowTs = Date.now();
+      const cycle = resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay);
+      const entry = buildDebtSettleEntry({
+        direction: settleTarget.direction,
+        amount: amt,
+        walletAccountId: settleWalletId || activeWallets[0]?.id || 'wallet_vtb',
+        counterpartyAccountId: settleTarget.account.id,
+        counterpartyName: settleTarget.account.name,
+        occurredAt: nowTs,
+        budgetCycle: cycle,
+        clientRequestId: uuidv7(),
+        note:
+          settleTarget.direction === 'collect'
+            ? `${settleTarget.account.name} trả nợ`
+            : `Trả nợ ${settleTarget.account.name}`,
+      });
 
-    await addEntry(entry);
-    if (amt >= settleTarget.remaining) {
-      confetti({ particleCount: 45, spread: 55, origin: { y: 0.75 } });
-      toast.success(`🎉 Đã tất toán xong công nợ với ${settleTarget.account.name}!`);
-    } else {
-      toast.success(
-        `Đã ghi nhận trả từng phần ${formatMoney(amt)} (còn ${formatMoney(
-          settleTarget.remaining - amt
-        )})`
-      );
+      await addEntry(entry);
+      if (amt >= settleTarget.remaining) {
+        confetti({ particleCount: 45, spread: 55, origin: { y: 0.75 } });
+        toast.success(
+          `🎉 Đã tất toán xong công nợ với ${settleTarget.account.name}!`
+        );
+      } else {
+        toast.success(
+          `Đã ghi nhận trả từng phần ${formatMoney(amt)} (còn ${formatMoney(
+            settleTarget.remaining - amt
+          )})`
+        );
+      }
+      setSettleTarget(null);
+    } finally {
+      submittingRef.current = false;
     }
-    setSettleTarget(null);
   };
 
-  const bankPreset = VIETNAM_BANK_REGISTRY.find((b) => b.code === bankId);
-  const hasRealConfig =
-    Boolean(settings.vietQrConfig?.accountNo) &&
-    !settings.vietQrConfig?.isDemoMode;
-
-  const emvValidation = buildVerifiedVietQrPayload({
-    bankBin: bankPreset?.bin ?? '',
-    accountNo: settings.vietQrConfig?.accountNo ?? '',
-    amount: qrTarget?.remaining ?? 0,
-    addInfo: qrTarget ? `Tra no ${qrTarget.account.name}` : '',
-  });
-
-  const handleSaveRealVietQr = async () => {
-    const check = buildVerifiedVietQrPayload({
-      bankBin: bankPreset?.bin ?? '',
-      accountNo: accountNo.trim(),
-      amount: 10_000,
-      addInfo: 'TEST',
-    });
-    if (!check.isValid) {
-      toast.error('Số tài khoản hoặc mã BIN ngân hàng không đúng chuẩn EMVCo (4–20 ký tự)');
-      return;
-    }
-    await updateSettings({
-      vietQrConfig: {
-        bankId,
-        bankBin: bankPreset?.bin,
-        accountNo: accountNo.trim(),
-        accountName: accountName.trim().toUpperCase(),
-        isDemoMode: false,
-      },
-    });
-    toast.success(`Đã lưu & xác thực CRC-16 (${check.crc}) cho tài khoản ${bankId}!`);
-  };
-
-  const renderedQuote = qrTarget
-    ? FUNNY_REMINDERS[quoteIdx]
-        .replace('{amount}', formatMoney(qrTarget.remaining))
-        .replace('{note}', qrTarget.account.name)
+  const renderedQuote = remindTarget
+    ? POLITE_REMINDERS[quoteIdx]
+        .replace('{amount}', formatMoney(remindTarget.remaining))
+        .replace('{name}', remindTarget.account.name)
     : '';
-
-  const realQrUrl =
-    qrTarget && hasRealConfig && emvValidation.isValid
-      ? `https://img.vietqr.io/image/${encodeURIComponent(
-          settings.vietQrConfig!.bankId
-        )}-${encodeURIComponent(
-          settings.vietQrConfig!.accountNo
-        )}-compact2.png?amount=${qrTarget.remaining}&addInfo=${encodeURIComponent(
-          `Tra no ${qrTarget.account.name}`
-        )}&accountName=${encodeURIComponent(settings.vietQrConfig!.accountName)}`
-      : '';
 
   return (
     <Card className="p-4 space-y-3">
@@ -320,15 +281,19 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
           <HandCoins size={19} weight="duotone" className="text-tone-emerald" />
           <div>
             <h2 className="text-sm font-bold text-text-main">
-              Sổ nợ Sổ cái Kép &amp; VietQR
+              Sổ nợ Sổ cái Kép &amp; Chia bill nhóm
             </h2>
             <p className="text-[11px] text-text-dim">
-              Hỗ trợ chia bill mọi danh mục &amp; trả nợ từng phần vô hạn lần
+              Theo dõi tiền ứng hộ đồng nghiệp &amp; trả nợ từng phần không lệch ví
             </p>
           </div>
         </div>
 
-        <Button size="sm" onClick={() => setSplitSheetOpen(true)}>
+        <Button
+          size="sm"
+          className="shrink-0 whitespace-nowrap"
+          onClick={() => setSplitSheetOpen(true)}
+        >
           <UsersThree size={15} weight="bold" />
           Chia tiền
         </Button>
@@ -358,7 +323,9 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                           : 'bg-rose-500/15 text-tone-rose'
                       )}
                     >
-                      {isFriendOwesMe ? 'Phải thu (Bạn nợ mình)' : 'Phải trả (Mình nợ bạn)'}
+                      {isFriendOwesMe
+                        ? 'Phải thu (Họ nợ mình)'
+                        : 'Phải trả (Mình nợ họ)'}
                     </span>
                     <p className="text-xs font-extrabold text-text-main truncate">
                       {account.name}
@@ -378,11 +345,13 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                   {isFriendOwesMe && (
                     <button
                       type="button"
-                      onClick={() => setQrTarget({ account, remaining: remain })}
+                      onClick={() =>
+                        setRemindTarget({ account, remaining: remain })
+                      }
                       className="inline-flex items-center gap-1 rounded-xl bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-1.5 text-[11px] font-bold text-tone-indigo cursor-pointer"
                     >
-                      <QrCode size={14} weight="bold" />
-                      Thẻ QR
+                      <ChatText size={14} weight="bold" />
+                      Nhắc nhẹ
                     </button>
                   )}
                   <button
@@ -398,7 +367,9 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                     className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1.5 text-[11px] font-bold text-tone-emerald cursor-pointer"
                   >
                     <CheckCircle size={14} weight="fill" />
-                    {isFriendOwesMe ? 'Thu nợ / Từng phần' : 'Trả nợ / Từng phần'}
+                    {isFriendOwesMe
+                      ? 'Thu nợ / Từng phần'
+                      : 'Trả nợ / Từng phần'}
                   </button>
                 </div>
               </div>
@@ -411,6 +382,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
       <Drawer.Root
         open={Boolean(settleTarget)}
         onOpenChange={(o) => !o && setSettleTarget(null)}
+        shouldScaleBackground={!portalContainer}
       >
         <Drawer.Portal container={portalContainer}>
           <Drawer.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px]" />
@@ -441,7 +413,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
             <select
               value={settleWalletId}
               onChange={(e) => setSettleWalletId(e.target.value)}
-              className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3 text-sm font-bold text-text-main"
+              className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3 text-base font-bold text-text-main"
             >
               {activeWallets.map((w) => (
                 <option key={w.id} value={w.id}>
@@ -461,178 +433,117 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
         </Drawer.Portal>
       </Drawer.Root>
 
-      {/* SHEET 2: THẺ VIETQR (AN TOÀN FAIL-CLOSED + MINH HỌA CÓ WATERMARK RÕ RÀNG) */}
+      {/* SHEET 2: LỜI NHẮC NHẸ LỊCH SỰ (KHÔNG NHỒI QR/STK PHỨC TẠP) */}
       <Drawer.Root
-        open={Boolean(qrTarget)}
-        onOpenChange={(o) => !o && setQrTarget(null)}
+        open={Boolean(remindTarget)}
+        onOpenChange={(o) => !o && setRemindTarget(null)}
+        shouldScaleBackground={!portalContainer}
       >
         <Drawer.Portal container={portalContainer}>
           <Drawer.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px]" />
-          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[90%] w-full max-w-[390px] flex-col rounded-t-[28px] bg-card-bg border-t border-x border-subtle-border outline-none shadow-2xl">
-            <div className="mx-auto mt-2.5 mb-2 h-1.5 w-11 rounded-full bg-zinc-400/40" />
-            <div className="px-4 pb-2.5 flex items-center justify-between border-b border-subtle-border">
+          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-[390px] rounded-t-[28px] bg-card-bg border-t border-x border-subtle-border p-4 pb-[calc(var(--safe-bottom)+16px)] space-y-3 outline-none">
+            <div className="mx-auto h-1.5 w-11 rounded-full bg-zinc-400/40" />
+            <div className="flex items-center justify-between">
               <Drawer.Title className="text-base font-extrabold text-text-main">
-                Thẻ nhắc nợ VietQR
+                Nhắc nhẹ công nợ
               </Drawer.Title>
               <Drawer.Description className="sr-only">
-                Xem minh họa thẻ nhắc nợ hoặc cấu hình tài khoản ngân hàng thực có xác thực EMVCo CRC-16
+                Chọn mẫu tin nhắn nhắc nhẹ lịch sự để sao chép hoặc chia sẻ qua Zalo/Tin nhắn
               </Drawer.Description>
               <button
                 type="button"
                 aria-label="Đóng"
-                onClick={() => setQrTarget(null)}
+                onClick={() => setRemindTarget(null)}
                 className="w-8 h-8 rounded-full bg-elevated-bg flex items-center justify-center text-text-sub cursor-pointer"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto no-scrollbar space-y-3 pb-[calc(var(--safe-bottom)+16px)]">
-              {qrTarget && (
-                <div className="rounded-[24px] p-4 bg-gradient-to-br from-indigo-950 via-zinc-900 to-emerald-950 border border-white/15 text-white space-y-3 text-center shadow-xl">
-                  <span className="inline-block rounded-full bg-emerald-500/20 border border-emerald-400/30 px-3 py-0.5 text-[11px] font-extrabold text-emerald-300">
-                    {hasRealConfig
-                      ? `VietQR Xác thực CRC-16 (${emvValidation.crc})`
-                      : '🎨 CHẾ ĐỘ MINH HỌA (CHƯA GẮN STK THẬT)'}
+            {remindTarget && (
+              <div className="rounded-2xl bg-elevated-bg border border-subtle-border p-3.5 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-text-sub">
+                    {remindTarget.account.name}
                   </span>
-
-                  <p className="text-xs leading-relaxed text-zinc-200 italic px-2">
-                    &ldquo;{renderedQuote}&rdquo;
-                  </p>
-
-                  {hasRealConfig && realQrUrl ? (
-                    <div className="bg-white rounded-2xl p-2.5 mx-auto max-w-[215px]">
-                      <img
-                        src={realQrUrl}
-                        alt="Mã VietQR chuyển khoản"
-                        className="w-full h-auto rounded-xl"
-                      />
-                    </div>
-                  ) : (
-                    <div className="mx-auto max-w-[215px] rounded-2xl bg-white/10 border border-dashed border-amber-400/60 p-5 space-y-1.5">
-                      <QrCode size={68} weight="duotone" className="mx-auto text-amber-300" />
-                      <p className="text-[11px] font-extrabold text-amber-300">
-                        KHUNG QR MINH HỌA
-                      </p>
-                      <p className="text-[11px] text-zinc-300">
-                        Không chứa STK giả để tránh chuyển nhầm tiền cho người lạ. Nhập STK của bạn ở dưới nếu muốn quét thật.
-                      </p>
-                    </div>
-                  )}
-
                   <MoneyDisplay
-                    amount={qrTarget.remaining}
-                    className="text-lg font-extrabold text-emerald-400"
+                    amount={remindTarget.remaining}
+                    className="font-extrabold text-tone-emerald"
                   />
                 </div>
-              )}
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-text-sub">
-                  Câu nhắc hài hước:
-                </span>
-                <div className="flex gap-1">
-                  {FUNNY_REMINDERS.map((_, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setQuoteIdx(i)}
-                      className={cn(
-                        'w-8 h-8 rounded-lg text-xs font-bold cursor-pointer',
-                        quoteIdx === i
-                          ? 'bg-emerald-500 text-zinc-950'
-                          : 'bg-elevated-bg text-text-sub'
-                      )}
-                    >
-                      #{i + 1}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-elevated-bg border border-subtle-border p-3 space-y-2">
-                <p className="text-[11px] font-bold text-text-sub">
-                  Gắn STK thật của bạn (Tùy chọn • Kiểm tra BIN + CRC-16)
+                <p className="text-xs leading-relaxed text-text-main bg-card-bg border border-subtle-border rounded-xl p-3">
+                  &ldquo;{renderedQuote}&rdquo;
                 </p>
-                <div className="grid grid-cols-3 gap-1.5">
-                  <select
-                    value={bankId}
-                    onChange={(e) => setBankId(e.target.value)}
-                    className="min-h-[40px] rounded-xl bg-card-bg border border-subtle-border px-2 text-xs font-bold text-text-main"
-                  >
-                    {VIETNAM_BANK_REGISTRY.filter((b) => b.vietQrSupported).map(
-                      (b) => (
-                        <option key={b.code} value={b.code}>
-                          {b.code}
-                        </option>
-                      )
-                    )}
-                  </select>
-                  <input
-                    type="text"
-                    value={accountNo}
-                    onChange={(e) => setAccountNo(e.target.value)}
-                    placeholder="Số tài khoản thật"
-                    className="col-span-2 min-h-[40px] rounded-xl bg-card-bg border border-subtle-border px-2.5 text-sm font-bold tabular-money text-text-main"
-                  />
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={accountName}
-                    onChange={(e) => setAccountName(e.target.value)}
-                    placeholder="TÊN CHỦ TÀI KHOẢN"
-                    className="flex-1 min-h-[40px] rounded-xl bg-card-bg border border-subtle-border px-2.5 text-sm uppercase text-text-main"
-                  />
-                  <Button size="sm" variant="secondary" onClick={() => void handleSaveRealVietQr()}>
-                    Lưu TK
-                  </Button>
-                </div>
               </div>
+            )}
 
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant="secondary"
-                  onClick={async () => {
-                    const ok = await safeCopyClipboard(renderedQuote);
-                    toast[ok ? 'success' : 'info'](
-                      ok ? 'Đã chép câu nhắc!' : renderedQuote
-                    );
-                  }}
-                >
-                  <Copy size={16} weight="bold" />
-                  Chép lời nhắn
-                </Button>
-                <Button
-                  onClick={async () => {
-                    const text = hasRealConfig
-                      ? `${renderedQuote}\n👉 ${realQrUrl}`
-                      : renderedQuote;
-                    if (navigator.share) {
-                      try {
-                        await navigator.share({ title: 'Nhắc nhẹ từ VibeVí', text });
-                        return;
-                      } catch {
-                        // Fallback
-                      }
-                    }
-                    const ok = await safeCopyClipboard(text);
-                    toast[ok ? 'success' : 'info'](
-                      ok ? 'Đã chép nội dung để gửi Zalo!' : text
-                    );
-                  }}
-                >
-                  <ShareNetwork size={16} weight="bold" />
-                  Chia sẻ
-                </Button>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-text-sub">Chọn mẫu câu:</span>
+              <div className="flex gap-1.5">
+                {POLITE_REMINDERS.map((_, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setQuoteIdx(i)}
+                    className={cn(
+                      'w-8 h-8 rounded-lg text-xs font-bold cursor-pointer',
+                      quoteIdx === i
+                        ? 'bg-emerald-500 text-zinc-950'
+                        : 'bg-elevated-bg text-text-sub'
+                    )}
+                  >
+                    #{i + 1}
+                  </button>
+                ))}
               </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  const ok = await safeCopyClipboard(renderedQuote);
+                  toast[ok ? 'success' : 'info'](
+                    ok ? 'Đã sao chép lời nhắn!' : renderedQuote
+                  );
+                }}
+              >
+                <Copy size={16} weight="bold" />
+                Sao chép
+              </Button>
+              <Button
+                onClick={async () => {
+                  if (navigator.share) {
+                    try {
+                      await navigator.share({
+                        title: 'Nhắc nhẹ từ VibeVí',
+                        text: renderedQuote,
+                      });
+                      return;
+                    } catch {
+                      // Fallback
+                    }
+                  }
+                  const ok = await safeCopyClipboard(renderedQuote);
+                  toast[ok ? 'success' : 'info'](
+                    ok ? 'Đã sao chép để gửi Zalo/Tin nhắn!' : renderedQuote
+                  );
+                }}
+              >
+                <ShareNetwork size={16} weight="bold" />
+                Chia sẻ
+              </Button>
             </div>
           </Drawer.Content>
         </Drawer.Portal>
       </Drawer.Root>
 
       {/* SHEET 3: CHIA HÓA ĐƠN NHÓM / GHI NỢ 1-1 */}
-      <Drawer.Root open={splitSheetOpen} onOpenChange={setSplitSheetOpen}>
+      <Drawer.Root
+        open={splitSheetOpen}
+        onOpenChange={setSplitSheetOpen}
+        shouldScaleBackground={!portalContainer}
+      >
         <Drawer.Portal container={portalContainer}>
           <Drawer.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px]" />
           <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[90%] w-full max-w-[390px] flex-col rounded-t-[28px] bg-card-bg border-t border-x border-subtle-border outline-none shadow-2xl">
@@ -688,8 +599,8 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                     type="text"
                     value={billNote}
                     onChange={(e) => setBillNote(e.target.value)}
-                    placeholder="Nội dung (VD: Vé phim CGV, Lẩu nướng...)"
-                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-text-main"
+                    placeholder="Nội dung (VD: Ăn trưa nhóm phòng, Lẩu cuối tuần...)"
+                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base text-text-main"
                   />
 
                   <div className="grid grid-cols-2 gap-2">
@@ -699,9 +610,10 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                       </label>
                       <input
                         type="number"
+                        inputMode="numeric"
                         value={totalBillStr}
                         onChange={(e) => setTotalBillStr(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 font-bold tabular-money text-text-main"
+                        className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base font-bold tabular-money text-text-main"
                       />
                     </div>
                     <div>
@@ -710,19 +622,19 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                       </label>
                       <input
                         type="number"
+                        inputMode="numeric"
                         value={myShareStr}
                         onChange={(e) => setMyShareStr(e.target.value)}
-                        className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 font-bold tabular-money text-tone-emerald"
+                        className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base font-bold tabular-money text-tone-emerald"
                       />
                     </div>
                   </div>
 
-                  {/* Chọn danh mục cho phần của mình (trị lỗi gán cứng cat_food P1-7!) */}
                   <div className="grid grid-cols-2 gap-2">
                     <select
                       value={splitCategoryId}
                       onChange={(e) => setSplitCategoryId(e.target.value)}
-                      className="min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-2.5 text-sm font-semibold text-text-main"
+                      className="min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-2.5 text-base font-semibold text-text-main"
                     >
                       {expenseCategories.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -734,7 +646,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                     <select
                       value={payWalletId}
                       onChange={(e) => setPayWalletId(e.target.value)}
-                      className="min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-2.5 text-sm font-semibold text-text-main"
+                      className="min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-2.5 text-base font-semibold text-text-main"
                     >
                       {activeWallets.map((w) => (
                         <option key={w.id} value={w.id}>
@@ -748,8 +660,8 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                     type="text"
                     value={friendsCsv}
                     onChange={(e) => setFriendsCsv(e.target.value)}
-                    placeholder="Tên các bạn nợ (ngăn bằng dấu phẩy)"
-                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-text-main"
+                    placeholder="Tên các người tham gia (ngăn bằng dấu phẩy)"
+                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base text-text-main"
                   />
                 </>
               ) : (
@@ -765,7 +677,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                           : 'border-subtle-border bg-elevated-bg text-text-sub'
                       )}
                     >
-                      Cho bạn vay (Ví giảm)
+                      Cho vay / Ứng hộ (Ví giảm)
                     </button>
                     <button
                       type="button"
@@ -785,22 +697,23 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                     type="text"
                     value={singlePerson}
                     onChange={(e) => setSinglePerson(e.target.value)}
-                    placeholder="Tên bạn bè"
-                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-text-main"
+                    placeholder="Tên người liên quan"
+                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base text-text-main"
                   />
 
                   <input
                     type="number"
+                    inputMode="numeric"
                     value={singleAmountStr}
                     onChange={(e) => setSingleAmountStr(e.target.value)}
                     placeholder="Số tiền VND"
-                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 font-bold tabular-money text-text-main"
+                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base font-bold tabular-money text-text-main"
                   />
 
                   <select
                     value={payWalletId}
                     onChange={(e) => setPayWalletId(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-sm font-semibold text-text-main"
+                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base font-semibold text-text-main"
                   >
                     {activeWallets.map((w) => (
                       <option key={w.id} value={w.id}>
@@ -813,8 +726,8 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                     type="text"
                     value={billNote}
                     onChange={(e) => setBillNote(e.target.value)}
-                    placeholder="Lý do (VD: Ứng tiền điện)"
-                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-text-main"
+                    placeholder="Ghi chú khoản nợ (tùy chọn)"
+                    className="w-full min-h-[44px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-base text-text-main"
                   />
                 </>
               )}
@@ -824,8 +737,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                 className="w-full"
                 onClick={() => void handleSubmitDebtOrSplit()}
               >
-                <Plus size={17} weight="bold" />
-                {formMode === 'split' ? 'Tách bill chuẩn Kép' : 'Ghi sổ nợ chuẩn Kép'}
+                Ghi bút toán Sổ cái Kép
               </Button>
             </div>
           </Drawer.Content>

@@ -18,8 +18,8 @@ import { cn } from '@/lib/utils';
 export function SecuritySettingsSheet() {
   const portalContainer = usePortalContainer();
   const { securitySheetOpen, setSecuritySheetOpen, setAppUnlocked } = useUIStore();
-  const settings = useLedgerStore((s) => s.settings);
-  const updateSettings = useLedgerStore((s) => s.updateSettings);
+  const deviceConfig = useLedgerStore((s) => s.deviceConfig);
+  const updateDeviceConfig = useLedgerStore((s) => s.updateDeviceConfig);
 
   const [newPin, setNewPin] = useState('');
   const biometricSupported = isPlatformBiometricSupported();
@@ -30,42 +30,46 @@ export function SecuritySettingsSheet() {
       return;
     }
     const pinHash = await hashPinCode(newPin);
-    await updateSettings({ pinHash });
+    await updateDeviceConfig({ pinHash });
     setAppUnlocked(true);
     setNewPin('');
-    toast.success('Đã bật màn chắn PIN 4 số!');
+    toast.success('Đã bật màn chắn PIN 4 số cục bộ trên thiết bị này!');
   };
 
   const handleRemovePin = async () => {
-    await updateSettings({ pinHash: undefined, biometricEnabled: false });
+    await updateDeviceConfig({ pinHash: undefined, biometricEnabled: false });
     setAppUnlocked(true);
     toast.info('Đã tắt khóa mã PIN');
   };
 
   const handleToggleBiometric = async (checked: boolean) => {
-    if (!settings.pinHash) {
+    if (!deviceConfig.pinHash) {
       toast.error('Hãy đặt mã PIN 4 số dự phòng trước khi bật Face ID');
       return;
     }
     if (!checked) {
-      await updateSettings({ biometricEnabled: false });
+      await updateDeviceConfig({ biometricEnabled: false });
       return;
     }
     try {
       const ok = await registerFaceIdPasskey();
       if (ok) {
-        await updateSettings({ biometricEnabled: true });
+        await updateDeviceConfig({ biometricEnabled: true });
         toast.success('Đã kích hoạt Face ID thành công!');
       } else {
         toast.error('Thiết bị chưa hỗ trợ hoặc bạn đã hủy xác thực');
       }
     } catch {
-      toast.error('Face ID yêu cầu chạy trên HTTPS (Vercel) hoặc localhost');
+      toast.error('Face ID yêu cầu chạy trên HTTPS hoặc localhost');
     }
   };
 
   return (
-    <Drawer.Root open={securitySheetOpen} onOpenChange={setSecuritySheetOpen}>
+    <Drawer.Root
+      open={securitySheetOpen}
+      onOpenChange={setSecuritySheetOpen}
+      shouldScaleBackground={!portalContainer}
+    >
       <Drawer.Portal container={portalContainer}>
         <Drawer.Overlay className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px]" />
         <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-[390px] rounded-t-[28px] bg-card-bg border-t border-x border-subtle-border p-4 pb-[calc(var(--safe-bottom)+16px)] space-y-4 outline-none">
@@ -94,10 +98,12 @@ export function SecuritySettingsSheet() {
               <div className="flex items-center gap-2">
                 <LockKey size={18} weight="duotone" className="text-tone-emerald" />
                 <span className="text-xs font-bold text-text-main">
-                  {settings.pinHash ? 'Đang bật PIN chắn nhìn trộm' : 'Chưa đặt PIN'}
+                  {deviceConfig.pinHash
+                    ? 'Đang bật PIN chắn nhìn trộm'
+                    : 'Chưa đặt PIN'}
                 </span>
               </div>
-              {settings.pinHash && (
+              {deviceConfig.pinHash && (
                 <button
                   type="button"
                   onClick={() => {
@@ -121,15 +127,14 @@ export function SecuritySettingsSheet() {
                   setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))
                 }
                 placeholder="PIN 4 số"
-                className="flex-1 min-h-[44px] rounded-xl bg-card-bg border border-subtle-border px-3 text-center font-extrabold tracking-[0.35em] text-text-main"
+                className="flex-1 min-h-[44px] rounded-xl bg-card-bg border border-subtle-border px-3 text-center text-base font-extrabold tracking-[0.35em] text-text-main"
               />
               <Button size="sm" onClick={() => void handleSavePin()}>
-                {settings.pinHash ? 'Đổi PIN' : 'Bật PIN'}
+                {deviceConfig.pinHash ? 'Đổi PIN' : 'Bật PIN'}
               </Button>
             </div>
 
-            {/* Cài đặt thời gian tự khóa khi ẩn ứng dụng (trị P1-16!) */}
-            {settings.pinHash && (
+            {deviceConfig.pinHash && (
               <div className="space-y-1.5 pt-1">
                 <p className="text-[11px] font-bold text-text-sub">
                   Tự động khóa lại khi thoát ra màn hình chính:
@@ -144,11 +149,13 @@ export function SecuritySettingsSheet() {
                       key={opt.val}
                       type="button"
                       onClick={() =>
-                        void updateSettings({ pinLockTimeoutMinutes: opt.val })
+                        void updateDeviceConfig({
+                          pinLockTimeoutMinutes: opt.val,
+                        })
                       }
                       className={cn(
                         'py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer',
-                        (settings.pinLockTimeoutMinutes ?? 1) === opt.val
+                        (deviceConfig.pinLockTimeoutMinutes ?? 1) === opt.val
                           ? 'bg-emerald-500/15 border-emerald-500 text-tone-emerald'
                           : 'bg-card-bg border-subtle-border text-text-sub'
                       )}
@@ -160,7 +167,7 @@ export function SecuritySettingsSheet() {
               </div>
             )}
 
-            {settings.pinHash && (
+            {deviceConfig.pinHash && (
               <Button
                 variant="danger"
                 size="sm"
@@ -171,6 +178,10 @@ export function SecuritySettingsSheet() {
                 Gỡ bỏ khóa PIN
               </Button>
             )}
+
+            <p className="text-[11px] text-text-dim leading-relaxed">
+              Mã PIN &amp; cấu hình bảo mật được lưu riêng ở tầng thiết bị (không đi kèm file sao lưu `.json` nên khôi phục dữ liệu sẽ không làm thay đổi mã PIN máy này).
+            </p>
           </Card>
 
           <Card className="p-3.5 bg-elevated-bg flex items-center justify-between gap-3">
@@ -187,12 +198,12 @@ export function SecuritySettingsSheet() {
                 <p className="text-[11px] text-text-sub">
                   {biometricSupported
                     ? 'Xác thực Secure Enclave ngay trên iPhone 13'
-                    : 'Chỉ hoạt động trên HTTPS (Vercel) hoặc localhost'}
+                    : 'Chỉ hoạt động trên HTTPS hoặc localhost'}
                 </p>
               </div>
             </div>
             <Switch
-              checked={Boolean(settings.biometricEnabled)}
+              checked={Boolean(deviceConfig.biometricEnabled)}
               onCheckedChange={(c) => void handleToggleBiometric(c)}
             />
           </Card>

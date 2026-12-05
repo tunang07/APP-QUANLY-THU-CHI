@@ -14,55 +14,61 @@ import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { resolveCycleKeyForDate } from '@/domain/finance/budgetCycle';
-import type { EntryKind } from '@/domain/ledger/types';
+import type { AuditReadonlyReason } from '@/domain/ledger/types';
 import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
 
-const KIND_META: Record<EntryKind, { label: string; hint: string }> = {
-  debt_issue: {
-    label: 'Bút toán Sổ nợ / Chia hóa đơn',
-    hint: 'Khóa cấu trúc tài khoản công nợ để không bị biến đổi thành chi tiêu thường.',
+const REASON_META: Record<
+  AuditReadonlyReason,
+  { label: string; hint: string; recreateTarget: string }
+> = {
+  debt: {
+    label: 'Bút toán Công nợ / Chia hóa đơn nhóm',
+    hint: 'Khóa cấu trúc tài khoản công nợ để bảo toàn chính xác số dư phải thu/phải trả và không biến đổi thành chi tiêu thường.',
+    recreateTarget: 'Sổ Nợ',
   },
-  debt_settle: {
-    label: 'Bút toán Thu nợ / Trả nợ',
-    hint: 'Khóa cấu trúc tất toán công nợ để bảo toàn số dư phải thu / phải trả.',
-  },
-  adjustment: {
+  reconciliation: {
     label: 'Bút toán Số dư đầu kỳ / Đối soát',
-    hint: 'Khóa bút toán đối ứng Vốn (Equity) để không làm sai lệch tổng thu/chi.',
+    hint: 'Khóa bút toán đối ứng Vốn (Equity) để bảo toàn chính xác số dư ví và không làm sai lệch báo cáo thu chi.',
+    recreateTarget: 'Đối Soát Ví',
   },
-  income: {
-    label: 'Bút toán Phân bổ Lương đa ví/hũ',
-    hint: 'Bút toán đa dòng (postings > 2) được khóa cấu trúc số tiền để tránh mất nhánh phân bổ.',
+  envelope_transfer: {
+    label: 'Bút toán Nạp / Rút Hũ Phong bì',
+    hint: 'Bút toán dịch chuyển giữa Ví mẹ và Hũ tích lũy được khóa cấu trúc tài khoản để tuyệt đối không bị ép nhầm thành chuyển ví thường làm lệch số dư Hũ.',
+    recreateTarget: 'Hũ Tích Lũy',
   },
-  expense: {
-    label: 'Bút toán Chi tiêu',
-    hint: 'Chi tiết hạch toán sổ cái kép.',
+  credit_settlement: {
+    label: 'Bút toán Tất toán Thẻ Tín dụng',
+    hint: 'Gắn liền với dư nợ sao kê Thẻ Tín dụng. Bạn chỉ có thể sửa ghi chú/ngày hoặc hủy mềm để tất toán lại chuẩn xác trong Quản lý Ví.',
+    recreateTarget: 'Quản Lý Ví',
   },
-  refund: {
-    label: 'Bút toán Hoàn tiền',
-    hint: 'Chi tiết hạch toán sổ cái kép.',
+  archived_wallet: {
+    label: 'Bút toán gắn với Tài khoản đã Ẩn mềm',
+    hint: 'Tài khoản liên quan đã được ẩn (Soft-Archive) để giữ lịch sử nguyên vẹn. Muốn đổi số tiền, hãy khôi phục tài khoản đó trong Quản lý Ví trước.',
+    recreateTarget: 'Quản Lý Ví',
   },
-  transfer: {
-    label: 'Bút toán Chuyển khoản',
-    hint: 'Chi tiết hạch toán sổ cái kép.',
+  multi_posting: {
+    label: 'Bút toán Đa dòng Phức hợp',
+    hint: 'Bút toán có nhiều hơn 2 dòng hạch toán đặc biệt được khóa cấu trúc số tiền để bảo đảm tổng Postings luôn cân bằng = 0đ.',
+    recreateTarget: 'Tiện Ích',
   },
 };
 
 /**
  * Phòng thủ Lớp 3 (Safe UX Detail Sheet):
- * Hiển thị minh bạch từng dòng Posting của các bút toán hệ thống (debt_issue, debt_settle, adjustment)
- * hoặc bút toán phân bổ lương đa ví; CHỈ cho phép sửa trường phi kế toán (Ghi chú, Ngày, Kỳ)
- * và cung cấp nút "Hủy & Tạo lại trong Sổ Nợ / Đối Soát" có Hoàn tác (Undo).
+ * Hiển thị minh bạch từng dòng Posting của các bút toán hệ thống (Nợ, Đối soát, Hũ phong bì, Tất toán thẻ, Tài khoản đã ẩn)
+ * và CHỈ cho phép sửa trường phi kế toán (Ghi chú, Ngày, Kỳ) hoặc Hủy mềm có Hoàn tác (Undo).
  */
 export function LedgerAuditDetailSheet() {
   const portalContainer = usePortalContainer();
   const {
     inspectingAuditEntry,
+    inspectingAuditReason,
     closeAuditDetail,
     setActiveTab,
     setWalletManagerOpen,
+    setPaydayWizardOpen,
   } = useUIStore();
 
   const accounts = useLedgerStore((s) => s.accounts);
@@ -71,7 +77,7 @@ export function LedgerAuditDetailSheet() {
     (s) => s.updateEntryMetadataOnly
   );
   const softDeleteEntry = useLedgerStore((s) => s.softDeleteEntry);
-  const restoreEntry = useLedgerStore((s) => s.restoreEntry);
+  const undoCommandById = useLedgerStore((s) => s.undoCommandById);
 
   const [note, setNote] = useState('');
   const [dateInput, setDateInput] = useState('');
@@ -92,7 +98,7 @@ export function LedgerAuditDetailSheet() {
     (s, p) => s + p.amount,
     0
   );
-  const meta = KIND_META[inspectingAuditEntry.kind];
+  const meta = REASON_META[inspectingAuditReason ?? 'reconciliation'];
 
   const handleSaveMetadata = async () => {
     setSaving(true);
@@ -120,10 +126,14 @@ export function LedgerAuditDetailSheet() {
         occurredAt: nextDate,
         budgetCycle: resolvedCycle,
       });
-      toast.success('Đã cập nhật ghi chú & ngày hạch toán (giữ nguyên 100% postings)!');
+      toast.success(
+        'Đã cập nhật ghi chú & ngày hạch toán (giữ nguyên 100% postings)!'
+      );
       closeAuditDetail();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không thể cập nhật bút toán');
+      toast.error(
+        err instanceof Error ? err.message : 'Không thể cập nhật bút toán'
+      );
     } finally {
       setSaving(false);
     }
@@ -132,24 +142,32 @@ export function LedgerAuditDetailSheet() {
   const handleCancelAndRecreate = async () => {
     const entryId = inspectingAuditEntry.id;
     const entryKind = inspectingAuditEntry.kind;
+    const reason = inspectingAuditReason;
     const removed = await softDeleteEntry(entryId);
     closeAuditDetail();
     if (!removed) return;
 
     toast('Đã hủy mềm bút toán — bạn có thể tạo lại chính xác hơn', {
-      description: removed.note,
+      description: removed.entry.note,
       action: {
         label: 'Hoàn tác',
         onClick: () => {
-          void restoreEntry(entryId);
-          toast.success('Đã khôi phục nguyên trạng bút toán!');
+          void undoCommandById(removed.undoCommandId).then((lbl) => {
+            if (lbl) toast.success('Đã khôi phục nguyên trạng bút toán!');
+          });
         },
       },
     });
 
-    if (entryKind === 'adjustment') {
+    if (
+      entryKind === 'adjustment' ||
+      reason === 'credit_settlement' ||
+      reason === 'archived_wallet'
+    ) {
       setWalletManagerOpen(true);
-    } else if (entryKind === 'debt_issue' || entryKind === 'debt_settle') {
+    } else if (entryKind === 'income') {
+      setPaydayWizardOpen(true);
+    } else {
       setActiveTab('hub');
     }
   };
@@ -171,7 +189,7 @@ export function LedgerAuditDetailSheet() {
               Chi tiết Bút toán Kế toán Kép
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Xem từng dòng hạch toán và sửa an toàn ghi chú hoặc ngày mà không làm hỏng loại bút toán
+              Xem từng dòng hạch toán và sửa an toàn ghi chú hoặc ngày mà không làm hỏng cấu trúc kế toán
             </Drawer.Description>
             <button
               type="button"
@@ -228,7 +246,9 @@ export function LedgerAuditDetailSheet() {
                         showSign
                         className={cn(
                           'font-extrabold shrink-0',
-                          p.amount >= 0 ? 'text-tone-emerald' : 'text-tone-rose'
+                          p.amount >= 0
+                            ? 'text-tone-emerald'
+                            : 'text-tone-rose'
                         )}
                       />
                     </div>
@@ -247,7 +267,7 @@ export function LedgerAuditDetailSheet() {
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  className="w-full min-h-[42px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-sm text-text-main focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-base text-text-main focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -271,7 +291,7 @@ export function LedgerAuditDetailSheet() {
                         );
                       }
                     }}
-                    className="w-full min-h-[42px] rounded-2xl bg-elevated-bg border border-subtle-border px-3 text-xs font-bold text-text-main"
+                    className="w-full min-h-[42px] rounded-2xl bg-elevated-bg border border-subtle-border px-3 text-sm font-bold text-text-main"
                   />
                 </div>
                 <div>
@@ -283,7 +303,7 @@ export function LedgerAuditDetailSheet() {
                     value={budgetCycle}
                     onChange={(e) => setBudgetCycle(e.target.value)}
                     placeholder="2026-12"
-                    className="w-full min-h-[42px] rounded-2xl bg-elevated-bg border border-subtle-border px-3 text-xs font-bold tabular-money text-text-main"
+                    className="w-full min-h-[42px] rounded-2xl bg-elevated-bg border border-subtle-border px-3 text-sm font-bold tabular-money text-text-main"
                   />
                 </div>
               </div>
@@ -306,12 +326,7 @@ export function LedgerAuditDetailSheet() {
                 onClick={() => void handleCancelAndRecreate()}
               >
                 <Trash size={14} weight="bold" />
-                Hủy &amp; Tạo lại trong{' '}
-                {inspectingAuditEntry.kind === 'adjustment'
-                  ? 'Đối Soát Ví'
-                  : inspectingAuditEntry.kind === 'income'
-                    ? 'Phân Bổ Lương'
-                    : 'Sổ Nợ'}
+                Hủy &amp; Tạo lại trong {meta.recreateTarget}
               </Button>
             </div>
           </div>

@@ -1,5 +1,6 @@
 import {
   ArrowUUpLeft,
+  ArrowUUpRight,
   CaretLeft,
   CaretRight,
   Eye,
@@ -16,37 +17,44 @@ import { cn } from '@/lib/utils';
 
 interface LargeHeaderProps {
   title: string;
-  subtitle?: string;
   cycleLabel: string;
-  collapsed: boolean; // Điều khiển bằng vùng trễ Hysteresis (>64px / <32px) — ZERO layout jump (trị P1-18!)
+  collapsed: boolean;
   showCyclePicker?: boolean;
 }
 
+/**
+ * Sticky Top Bar siêu ổn định (trị triệt để P2-01 — 0px layout shift!):
+ * - Chiều cao cố định 100% ở mọi trạng thái cuộn (Large Title nằm trong scroll body qua <LargePageTitle />
+ *   và được theo dõi bằng IntersectionObserver).
+ * - Rút gọn thông minh cả nhãn chu kỳ dương lịch ("Tháng 05/2026" -> "T05/26")
+ *   lẫn chu kỳ lương tùy chỉnh ("25/11 – 24/12" -> "25/11–24/12") khi thu gọn.
+ */
 export function LargeHeader({
   title,
-  subtitle,
   cycleLabel,
   collapsed,
   showCyclePicker = true,
 }: LargeHeaderProps) {
   const { selectedCycle, setSelectedCycle } = useUIStore();
-  const settings = useLedgerStore((s) => s.settings);
-  const updateSettings = useLedgerStore((s) => s.updateSettings);
+  const deviceConfig = useLedgerStore((s) => s.deviceConfig);
+  const updateDeviceConfig = useLedgerStore((s) => s.updateDeviceConfig);
   const undoStackLen = useLedgerStore((s) => s.undoStack.length);
+  const redoStackLen = useLedgerStore((s) => s.redoStack.length);
   const undoLast = useLedgerStore((s) => s.undoLast);
+  const redoLast = useLedgerStore((s) => s.redoLast);
   const tenant = useLedgerStore((s) => s.tenant);
   const switchTenant = useLedgerStore((s) => s.switchTenant);
   const { triggerLight } = useHaptics();
 
   const togglePrivacy = async () => {
     triggerLight();
-    await updateSettings({ privacyMode: !settings.privacyMode });
+    await updateDeviceConfig({ privacyMode: !deviceConfig.privacyMode });
   };
 
   const toggleTheme = async () => {
     triggerLight();
-    const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
-    await updateSettings({ theme: nextTheme });
+    const nextTheme = deviceConfig.theme === 'dark' ? 'light' : 'dark';
+    await updateDeviceConfig({ theme: nextTheme });
   };
 
   const handleGlobalUndo = async () => {
@@ -55,8 +63,16 @@ export function LargeHeader({
     if (label) toast.success(label);
   };
 
+  const handleGlobalRedo = async () => {
+    triggerLight();
+    const label = await redoLast();
+    if (label) toast.success(label);
+  };
+
   const compactCycleLabel = collapsed
-    ? cycleLabel.replace(/^Tháng\s+(\d{2})\/20(\d{2})$/, 'T$1/$2')
+    ? cycleLabel
+        .replace(/^Tháng\s+(\d{2})\/20(\d{2})$/, 'T$1/$2')
+        .replace(/\s*[–-]\s*/g, '–')
     : cycleLabel;
 
   return (
@@ -78,7 +94,7 @@ export function LargeHeader({
         </div>
       )}
 
-      {/* Thanh Top Bar kính mờ cố định */}
+      {/* Thanh Top Bar kính mờ chiều cao cố định (ZERO scroll jump!) */}
       <div
         style={{
           paddingTop:
@@ -121,11 +137,11 @@ export function LargeHeader({
           </div>
         ) : (
           <div className="text-xs font-extrabold text-tone-emerald tracking-wide uppercase shrink-0">
-            VibeVí v2
+            VibeVí
           </div>
         )}
 
-        {/* Tiêu đề thu gọn bằng transform/opacity thuần (0 layout shift, đủ rộng không bị cắt "Phâ...") */}
+        {/* Tiêu đề thu gọn bằng transform/opacity thuần (0 layout shift) */}
         <span
           className={cn(
             'text-[13px] font-extrabold text-text-main transition-all duration-200 pointer-events-none whitespace-nowrap text-center flex-1 min-w-0 truncate',
@@ -137,7 +153,7 @@ export function LargeHeader({
           {title}
         </span>
 
-        {/* Cụm Undo toàn cục + Privacy + Theme */}
+        {/* Cụm Undo / Redo + Privacy + Theme */}
         <div className="flex items-center gap-1 shrink-0">
           {undoStackLen > 0 && (
             <button
@@ -147,22 +163,33 @@ export function LargeHeader({
               title="Hoàn tác thao tác vừa rồi"
               className="w-8 h-8 rounded-full flex items-center justify-center bg-card-bg border border-subtle-border text-tone-indigo active:scale-90 transition cursor-pointer"
             >
-              <ArrowUUpLeft size={16} weight="bold" />
+              <ArrowUUpLeft size={15} weight="bold" />
+            </button>
+          )}
+          {redoStackLen > 0 && undoStackLen === 0 && (
+            <button
+              type="button"
+              onClick={() => void handleGlobalRedo()}
+              aria-label="Làm lại thao tác vừa hoàn tác"
+              title="Làm lại thao tác"
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-card-bg border border-subtle-border text-tone-emerald active:scale-90 transition cursor-pointer"
+            >
+              <ArrowUUpRight size={15} weight="bold" />
             </button>
           )}
 
           <button
             type="button"
             onClick={togglePrivacy}
-            aria-label={settings.privacyMode ? 'Hiện số tiền' : 'Ẩn số tiền'}
+            aria-label={deviceConfig.privacyMode ? 'Hiện số tiền' : 'Ẩn số tiền'}
             className={cn(
               'w-8 h-8 rounded-full flex items-center justify-center border transition active:scale-90 cursor-pointer',
-              settings.privacyMode
+              deviceConfig.privacyMode
                 ? 'bg-amber-500/15 border-amber-500/40 text-tone-amber'
                 : 'bg-card-bg border-subtle-border text-text-sub hover:text-text-main'
             )}
           >
-            {settings.privacyMode ? (
+            {deviceConfig.privacyMode ? (
               <EyeSlash size={17} weight="duotone" />
             ) : (
               <Eye size={17} weight="duotone" />
@@ -175,7 +202,7 @@ export function LargeHeader({
             aria-label="Đổi chế độ màu Sáng/Tối"
             className="w-8 h-8 rounded-full flex items-center justify-center bg-card-bg border border-subtle-border text-text-sub hover:text-text-main transition active:scale-90 cursor-pointer"
           >
-            {settings.theme === 'light' ? (
+            {deviceConfig.theme === 'light' ? (
               <MoonStars size={17} weight="duotone" className="text-tone-indigo" />
             ) : (
               <SunDim size={17} weight="duotone" className="text-tone-amber" />
@@ -183,23 +210,29 @@ export function LargeHeader({
           </button>
         </div>
       </div>
-
-      {/* Large Title chỉ dùng transform/opacity khi cuộn — KHÔNG co max-h gây giật trang! */}
-      <div
-        className={cn(
-          'px-4 pt-2 pb-2.5 bg-app-bg transition-all duration-200 origin-top',
-          collapsed
-            ? 'opacity-0 -translate-y-2 pointer-events-none h-0 py-0 overflow-hidden'
-            : 'opacity-100 translate-y-0'
-        )}
-      >
-        {subtitle && (
-          <p className="text-xs font-medium text-text-sub mb-0.5">{subtitle}</p>
-        )}
-        <h1 className="text-[26px] leading-tight font-extrabold tracking-tight text-text-main">
-          {title}
-        </h1>
-      </div>
     </header>
+  );
+}
+
+/**
+ * Large Title nằm trực tiếp trong luồng cuộn (ngoài `<header sticky>`):
+ * Cuộn mượt tự nhiên 60fps trên Safari WebKit và hoàn toàn không bao giờ gây nhảy scrollTop!
+ */
+export function LargePageTitle({
+  title,
+  subtitle,
+}: {
+  title: string;
+  subtitle?: string;
+}) {
+  return (
+    <div className="px-4 pt-2 pb-2.5 bg-app-bg">
+      {subtitle && (
+        <p className="text-xs font-medium text-text-sub mb-0.5">{subtitle}</p>
+      )}
+      <h1 className="text-[26px] leading-tight font-extrabold tracking-tight text-text-main">
+        {title}
+      </h1>
+    </div>
   );
 }

@@ -10,11 +10,11 @@ import {
 import { motion, useAnimation } from 'motion/react';
 import { CategoryBadge } from '@/components/shared/CategoryBadge';
 import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
+import { SafeNoteText } from '@/components/shared/SafeNoteText';
 import { WalletBadge } from '@/components/shared/WalletBadge';
 import { getEntryPrimaryAmount } from '@/domain/finance/cycleAnalytics';
 import type { LedgerAccount, LedgerEntry } from '@/domain/ledger/types';
 import { useHaptics } from '@/hooks/useHaptics';
-import { useMoney } from '@/hooks/useMoney';
 import { formatTimeShort } from '@/lib/finance/dateUtils';
 import { cn } from '@/lib/utils';
 
@@ -27,9 +27,9 @@ interface SwipeableLedgerRowProps {
 
 /**
  * Hàng giao dịch Sổ cái Kép chuẩn iOS:
- * - BỎ cử chỉ vuốt phải để không bao giờ đụng thao tác vuốt Back cạnh trái của iOS Safari!
- * - Chạm để sửa, vuốt trái để mở nút Sửa / Xóa (Soft-Delete + Command Undo).
- * - Hiển thị tiền 100% qua <MoneyDisplay /> -> 0% nguy cơ rò rỉ Privacy Mode!
+ * - BỎ cử chỉ vuốt phải để không bao giờ đụng thao tác vuốt Back cạnh trái của iOS Safari.
+ * - Chạm để sửa hoặc xem Chi tiết đối soát, vuốt trái để mở nút Sửa / Xóa (Soft-Delete + Command Undo).
+ * - Hiển thị tiền 100% qua <MoneyDisplay /> và ghi chú qua <SafeNoteText /> -> 0% rò rỉ Privacy Mode!
  */
 export function SwipeableLedgerRow({
   entry,
@@ -40,7 +40,6 @@ export function SwipeableLedgerRow({
   const controls = useAnimation();
   const [actionsOpen, setActionsOpen] = useState(false);
   const { triggerLight } = useHaptics();
-  const { maskNote } = useMoney();
 
   const closeRow = () => {
     setActionsOpen(false);
@@ -83,6 +82,12 @@ export function SwipeableLedgerRow({
           ? (fromPosting?.amount ?? primaryAmount)
           : primaryAmount;
 
+  const isEnvelopeMove =
+    entry.metadata?.isEnvelopeTransfer ||
+    entry.postings.some(
+      (p) => accountMap.get(p.accountId)?.type === 'asset_envelope'
+    );
+
   const badgeLabel =
     entry.kind === 'refund'
       ? 'Hoàn tiền'
@@ -92,17 +97,21 @@ export function SwipeableLedgerRow({
           ? 'Sổ nợ'
           : entry.kind === 'debt_settle'
             ? 'Thu/Trả nợ'
-            : entry.metadata?.isPaydayAllocation ||
-                (entry.kind === 'income' && entry.postings.length > 2)
-              ? 'Phân bổ lương'
-              : entry.metadata?.isSplitExpense ||
-                  (entry.kind === 'expense' && entry.postings.length > 2)
-                ? `Tách ${entry.postings.length - 1} mục`
-                : entry.behavior === 'fixed'
-                  ? 'Cố định'
-                  : entry.behavior === 'irregular'
-                    ? 'Đột xuất'
-                    : undefined;
+            : entry.metadata?.isCreditSettlement
+              ? 'Trả thẻ TD'
+              : entry.metadata?.isPaydayAllocation ||
+                  (entry.kind === 'income' && entry.postings.length > 2)
+                ? 'Phân bổ lương'
+                : entry.kind === 'transfer' && isEnvelopeMove
+                  ? 'Hũ phong bì'
+                  : entry.metadata?.isSplitExpense ||
+                      (entry.kind === 'expense' && entry.postings.length > 2)
+                    ? `Tách ${entry.postings.length - 1} mục`
+                    : entry.behavior === 'fixed'
+                      ? 'Cố định'
+                      : entry.behavior === 'irregular'
+                        ? 'Đột xuất'
+                        : undefined;
 
   return (
     <div className="relative overflow-hidden bg-card-bg">
@@ -183,7 +192,10 @@ export function SwipeableLedgerRow({
 
           <div className="min-w-0">
             <p className="text-sm font-semibold text-text-main truncate">
-              {maskNote(entry.note || category?.name || 'Giao dịch sổ cái')}
+              <SafeNoteText
+                text={entry.note}
+                fallback={category?.name || 'Giao dịch sổ cái'}
+              />
             </p>
             <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
               {wallet && (
@@ -222,7 +234,11 @@ export function SwipeableLedgerRow({
         <div className="text-right shrink-0">
           <MoneyDisplay
             amount={signedDisplayAmount}
-            showSign={entry.kind !== 'transfer' && entry.kind !== 'debt_issue' && entry.kind !== 'debt_settle'}
+            showSign={
+              entry.kind !== 'transfer' &&
+              entry.kind !== 'debt_issue' &&
+              entry.kind !== 'debt_settle'
+            }
             className={cn(
               'text-sm font-bold',
               (entry.kind === 'income' || entry.kind === 'refund') &&

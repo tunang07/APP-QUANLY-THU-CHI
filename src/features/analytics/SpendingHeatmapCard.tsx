@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Sparkle } from '@phosphor-icons/react';
 import { format, startOfDay } from 'date-fns';
 import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
+import { SafeNoteText } from '@/components/shared/SafeNoteText';
 import { Card } from '@/components/ui/card';
 import {
   getEntryCategoryAmounts,
@@ -167,7 +168,7 @@ export function SpendingHeatmapCard({
                 <div className="flex items-center gap-2 min-w-0">
                   <span>{cat?.icon ?? '💸'}</span>
                   <span className="font-medium text-text-main truncate">
-                    {entry.note}
+                    <SafeNoteText text={entry.note} />
                   </span>
                   <span className="text-[11px] text-text-dim tabular-money">
                     {formatTimeShort(entry.occurredAt)}

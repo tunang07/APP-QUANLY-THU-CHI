@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Sector } from 'recharts';
 import { CategoryBadge } from '@/components/shared/CategoryBadge';
 import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
+import { SafeNoteText } from '@/components/shared/SafeNoteText';
 import { Card } from '@/components/ui/card';
 import {
   getEntryCategoryAmounts,
@@ -263,7 +264,7 @@ export function CategoryDonutCard({
                 >
                   <div className="min-w-0 pr-2">
                     <p className="font-semibold text-text-main truncate">
-                      {entry.note}
+                      <SafeNoteText text={entry.note} />
                     </p>
                     <p className="text-[11px] text-text-dim">
                       {formatTransactionGroupHeader(entry.occurredAt)} •{' '}

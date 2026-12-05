@@ -10,11 +10,11 @@ interface DatabaseProviderProps {
 /**
  * Khởi tạo In-Memory Read Model từ Multi-Tenant Dexie (`vibevidb_prod` / `vibevidb_demo`),
  * xin khóa Persistent Storage chống iOS WebKit Storage Eviction + theo dõi dung lượng bộ nhớ,
- * đồng bộ Theme Sáng/Tối và đọc URL Deep-Link an toàn.
+ * đồng bộ Theme Sáng/Tối từ `deviceConfig` cục bộ và đọc URL Deep-Link an toàn.
  */
 export function DatabaseProvider({ children }: DatabaseProviderProps) {
   const hydrated = useLedgerStore((s) => s.hydrated);
-  const settings = useLedgerStore((s) => s.settings);
+  const theme = useLedgerStore((s) => s.deviceConfig.theme);
   const hydrate = useLedgerStore((s) => s.hydrate);
 
   const openQuickAdd = useUIStore((s) => s.openQuickAdd);
@@ -73,9 +73,9 @@ export function DatabaseProvider({ children }: DatabaseProviderProps) {
     };
   }, [hydrate, openQuickAdd, setStorageInfo, setSelectedCycle]);
 
-  // 2. Đồng bộ Theme lên thẻ <html> ngay tức thì
+  // 2. Đồng bộ Theme cục bộ thiết bị lên thẻ <html> ngay tức thì
   useEffect(() => {
-    const activeTheme = settings.theme ?? 'dark';
+    const activeTheme = theme ?? 'dark';
     const root = document.documentElement;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -88,7 +88,7 @@ export function DatabaseProvider({ children }: DatabaseProviderProps) {
     applyTheme();
     mq.addEventListener('change', applyTheme);
     return () => mq.removeEventListener('change', applyTheme);
-  }, [settings.theme]);
+  }, [theme]);
 
   if (!hydrated) {
     return (
