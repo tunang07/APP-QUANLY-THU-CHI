@@ -79,7 +79,7 @@ export function HubTab({ vm }: HubTabProps) {
       const res = await rebuildDemoAndSwitch();
       confetti({ particleCount: 60, spread: 60, origin: { y: 0.75 } });
       toast.success(
-        `Đã chuyển sang Sandbox Minh họa (${res.entryCount} bút toán) — Dữ liệu thật an toàn 100%!`
+        `Đang xem dữ liệu mẫu (${res.entryCount} giao dịch). Dữ liệu của bạn được giữ riêng.`
       );
     } finally {
       setBusy(false);
@@ -91,9 +91,7 @@ export function HubTab({ vm }: HubTabProps) {
     try {
       await exitAndDeleteDemo();
       setConfirmExitDemo(false);
-      toast.success(
-        'Đã xóa sạch Sandbox Minh họa và quay về Sổ thật (vibevidb_prod)!'
-      );
+      toast.success('Đã xóa dữ liệu mẫu và quay về dữ liệu của bạn');
     } finally {
       setBusy(false);
     }
@@ -120,9 +118,9 @@ export function HubTab({ vm }: HubTabProps) {
           >
             <Briefcase size={22} weight="duotone" className="text-tone-emerald" />
             <p className="text-xs font-extrabold text-text-main">
-              Phân bổ Lương
+              Phân bổ lương
             </p>
-            <p className="text-[11px] text-text-sub">VietinBank → Hũ &amp; Agri</p>
+            <p className="text-[11px] text-text-sub">Chia vào ví &amp; quỹ</p>
           </button>
 
           <button
@@ -132,9 +130,9 @@ export function HubTab({ vm }: HubTabProps) {
           >
             <Scales size={22} weight="duotone" className="text-tone-amber" />
             <p className="text-xs font-extrabold text-text-main">
-              Đối soát 5 phút
+              Đối chiếu số dư
             </p>
-            <p className="text-[11px] text-text-sub">Khớp App NH &amp; Khóa sổ</p>
+            <p className="text-[11px] text-text-sub">Cập nhật cuối kỳ</p>
           </button>
         </div>
 
@@ -145,7 +143,7 @@ export function HubTab({ vm }: HubTabProps) {
       {/* TẦNG 2: CÔNG CỤ KHI CẦN */}
       <div className="space-y-2.5">
         <p className="text-[11px] font-extrabold uppercase tracking-wider text-text-dim px-0.5">
-          Quản trị mục tiêu &amp; Phân tích mở rộng
+          Công cụ khác
         </p>
 
         <div className="grid grid-cols-2 gap-2.5">
@@ -156,9 +154,9 @@ export function HubTab({ vm }: HubTabProps) {
           >
             <PlayCircle size={22} weight="fill" className="text-tone-indigo" />
             <p className="text-xs font-extrabold text-text-main">
-              Finance Wrapped
+              Tổng kết kỳ
             </p>
-            <p className="text-[11px] text-text-sub">Story 5 slide + Share PNG</p>
+            <p className="text-[11px] text-text-sub">Xem lại &amp; tải ảnh</p>
           </button>
 
           <button
@@ -168,9 +166,9 @@ export function HubTab({ vm }: HubTabProps) {
           >
             <Camera size={22} weight="duotone" className="text-tone-emerald" />
             <p className="text-xs font-extrabold text-text-main">
-              AI Text-to-Query
+              Quét hóa đơn
             </p>
-            <p className="text-[11px] text-text-sub">Quét bill &amp; Hỏi số liệu</p>
+            <p className="text-[11px] text-text-sub">Chụp bill &amp; hỏi đáp</p>
           </button>
         </div>
 
@@ -179,10 +177,10 @@ export function HubTab({ vm }: HubTabProps) {
         <DebtSplitSection vm={vm} />
       </div>
 
-      {/* TẦNG 3: HỆ THỐNG, SAO LƯU & BẢO MẬT */}
+      {/* TẦNG 3: CÀI ĐẶT & SAO LƯU */}
       <div className="space-y-3">
         <p className="text-[11px] font-extrabold uppercase tracking-wider text-text-dim px-0.5">
-          Hệ thống, Bảo mật &amp; Sao lưu
+          Cài đặt &amp; Dữ liệu
         </p>
 
         <div className="grid grid-cols-2 gap-2.5">
@@ -193,12 +191,10 @@ export function HubTab({ vm }: HubTabProps) {
           >
             <ShieldCheck size={22} weight="duotone" className="text-tone-amber" />
             <p className="text-xs font-extrabold text-text-main">
-              PIN &amp; Tự khóa nền
+              Khóa PIN &amp; Face ID
             </p>
             <p className="text-[11px] text-text-sub">
-              {deviceConfig.pinHash
-                ? 'Đang bật chắn nhìn trộm'
-                : 'Chưa thiết lập'}
+              {deviceConfig.pinHash ? 'Đang bật' : 'Chưa bật'}
             </p>
           </button>
 
@@ -213,15 +209,13 @@ export function HubTab({ vm }: HubTabProps) {
               className="text-sky-500"
             />
             <p className="text-xs font-extrabold text-text-main">
-              Back Tap &amp; SMS
+              Phím tắt iPhone
             </p>
-            <p className="text-[11px] text-text-sub">
-              VietinBank, Agri &amp; [VIBEVÍ]
-            </p>
+            <p className="text-[11px] text-text-sub">Nhập nhanh bằng giọng nói</p>
           </button>
         </div>
 
-        {/* Chu kỳ Lương & Ngân sách linh hoạt */}
+        {/* Chu kỳ chi tiêu */}
         <Card className="p-4 space-y-3">
           <div className="flex items-center gap-2">
             <CalendarBlank
@@ -229,21 +223,14 @@ export function HubTab({ vm }: HubTabProps) {
               weight="duotone"
               className="text-tone-indigo"
             />
-            <div>
-              <h2 className="text-sm font-bold text-text-main">
-                Chu kỳ Lương &amp; Ngân sách linh hoạt
-              </h2>
-              <p className="text-[11px] text-text-dim">
-                Chọn ngày nhận lương hằng tháng thay vì ép cố định mùng 1
-              </p>
-            </div>
+            <h2 className="text-sm font-bold text-text-main">Chu kỳ chi tiêu</h2>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-elevated-bg">
             {(
               [
-                { id: 'fixed_day', label: 'Ngày chốt cố định' },
-                { id: 'payday_event', label: 'Theo ngày nhận Lương' },
+                { id: 'fixed_day', label: 'Ngày cố định' },
+                { id: 'payday_event', label: 'Theo ngày lương' },
               ] as const
             ).map((m) => (
               <button
@@ -287,7 +274,7 @@ export function HubTab({ vm }: HubTabProps) {
           </div>
         </Card>
 
-        {/* Sao lưu Nguyên tử, Multi-Tenant Sandbox & Sức khỏe Bộ nhớ */}
+        {/* Dữ liệu & Sao lưu */}
         <Card className="p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -298,11 +285,11 @@ export function HubTab({ vm }: HubTabProps) {
               />
               <div className="min-w-0">
                 <h2 className="text-sm font-bold text-text-main">
-                  Dữ liệu, Sao lưu &amp; Chế độ Minh họa
+                  Dữ liệu &amp; Sao lưu
                 </h2>
                 <p className="text-[11px] text-text-dim truncate">
-                  {tenant === 'prod' ? 'Sổ thật (prod)' : 'Sandbox (demo)'} •{' '}
-                  {allActiveEntries.length} bút toán ({usageKb})
+                  {tenant === 'prod' ? 'Dữ liệu cá nhân' : 'Dữ liệu mẫu'} •{' '}
+                  {allActiveEntries.length} giao dịch ({usageKb})
                 </p>
               </div>
             </div>
@@ -314,7 +301,7 @@ export function HubTab({ vm }: HubTabProps) {
                   : 'bg-amber-500/12 border-amber-500/30 text-tone-amber'
               )}
             >
-              {isStoragePersisted ? 'Khóa Storage' : isStandalonePwa ? 'PWA Độc lập' : 'Chưa khóa'}
+              {isStoragePersisted || isStandalonePwa ? 'Lưu bền vững' : 'Trình duyệt'}
             </span>
           </div>
 
@@ -326,13 +313,13 @@ export function HubTab({ vm }: HubTabProps) {
                 className="text-tone-amber shrink-0 mt-0.5"
               />
               <span>
-                Đang chạy trên tab trình duyệt — nên cài ra Màn hình chính iPhone và sao lưu cuối tháng để bảo toàn dữ liệu dài hạn.
+                Nên thêm ra Màn hình chính iPhone và sao lưu định kỳ cuối tháng để giữ an toàn dữ liệu.
               </span>
             </div>
           )}
 
           <div className="text-[11px] text-text-sub flex items-center justify-between rounded-xl bg-elevated-bg px-3 py-2 border border-subtle-border">
-            <span>Kiểm chứng Sổ cái Kép (Σ Postings):</span>
+            <span>Cân đối số dư:</span>
             <strong
               className={
                 derived.accountingBalanceCheck === 0
@@ -341,14 +328,14 @@ export function HubTab({ vm }: HubTabProps) {
               }
             >
               {derived.accountingBalanceCheck === 0
-                ? '0đ (Cân bằng 100% ✓)'
+                ? 'Khớp 100% ✓'
                 : `Lệch ${derived.accountingBalanceCheck}đ`}
             </strong>
           </div>
 
           <Button className="w-full" onClick={() => setBackupImportOpen(true)}>
             <ShieldCheck size={17} weight="bold" />
-            Sao lưu, Khôi phục &amp; Xuất CSV
+            Sao lưu &amp; Khôi phục
           </Button>
 
           {settings.lastBackupAt && (
@@ -358,11 +345,11 @@ export function HubTab({ vm }: HubTabProps) {
             </p>
           )}
 
-          {/* Chuyển đổi Multi-Tenant an toàn */}
+          {/* Chế độ dữ liệu mẫu */}
           <div className="pt-2 border-t border-subtle-border space-y-2">
             <p className="text-xs font-bold text-text-main flex items-center gap-1.5">
               <Flask size={15} weight="duotone" className="text-tone-amber" />
-              Sandbox Minh họa độc lập (Tách DB 100%)
+              Dữ liệu mẫu
             </p>
 
             {tenant === 'prod' ? (
@@ -372,7 +359,7 @@ export function HubTab({ vm }: HubTabProps) {
                 disabled={busy}
                 onClick={() => void handleOpenDemo()}
               >
-                🧪 Mở Sandbox Minh họa
+                Xem dữ liệu mẫu
               </Button>
             ) : (
               <div className="space-y-2">
@@ -381,7 +368,7 @@ export function HubTab({ vm }: HubTabProps) {
                     size="sm"
                     onClick={() => void switchTenant('prod')}
                   >
-                    Quay về Sổ thật
+                    Về dữ liệu của bạn
                   </Button>
                   <Button
                     size="sm"
@@ -389,15 +376,13 @@ export function HubTab({ vm }: HubTabProps) {
                     onClick={() => setConfirmExitDemo(true)}
                   >
                     <Trash size={14} />
-                    Xóa DB Demo
+                    Xóa bản mẫu
                   </Button>
                 </div>
                 {confirmExitDemo && (
                   <div className="rounded-xl bg-rose-500/10 border border-rose-500/35 p-3 space-y-2 text-xs">
                     <p className="font-bold text-tone-rose">
-                      Xác nhận xóa database minh họa{' '}
-                      <code className="font-mono">vibevidb_demo</code>? (Sổ thật{' '}
-                      <code className="font-mono">vibevidb_prod</code> vẫn còn nguyên 100%!)
+                      Xóa dữ liệu mẫu và quay về dữ liệu cá nhân? Dữ liệu của bạn không bị ảnh hưởng.
                     </p>
                     <div className="flex gap-2">
                       <Button
@@ -413,7 +398,7 @@ export function HubTab({ vm }: HubTabProps) {
                         disabled={busy}
                         onClick={() => void handleDeleteDemo()}
                       >
-                        Xác nhận xóa Demo
+                        Xác nhận xóa
                       </Button>
                     </div>
                   </div>
@@ -423,10 +408,10 @@ export function HubTab({ vm }: HubTabProps) {
           </div>
         </Card>
 
-        {/* Giao diện cục bộ thiết bị & Nhật ký sự cố */}
+        {/* Giao diện & Quyền riêng tư */}
         <Card className="p-4 space-y-3">
           <h2 className="text-sm font-bold text-text-main">
-            Giao diện iPhone 13 &amp; Chẩn đoán
+            Giao diện &amp; Quyền riêng tư
           </h2>
 
           <div className="grid grid-cols-3 gap-2">
@@ -443,23 +428,16 @@ export function HubTab({ vm }: HubTabProps) {
                 )}
               >
                 {mode === 'dark'
-                  ? 'OLED Đen'
+                  ? 'Tối'
                   : mode === 'light'
                     ? 'Sáng'
-                    : 'Theo iOS'}
+                    : 'Theo máy'}
               </button>
             ))}
           </div>
 
           <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-text-main">
-                Chế độ Ẩn số tiền (Privacy Mode)
-              </p>
-              <p className="text-[11px] text-text-sub">
-                Khóa toàn bộ con số tài chính, biểu đồ &amp; thẻ chia sẻ
-              </p>
-            </div>
+            <p className="text-xs font-bold text-text-main">Ẩn số tiền</p>
             <Switch
               checked={deviceConfig.privacyMode}
               onCheckedChange={(checked) =>
@@ -469,14 +447,9 @@ export function HubTab({ vm }: HubTabProps) {
           </div>
 
           <div className="flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-text-main">
-                Che số tiền trong Ghi chú tự do
-              </p>
-              <p className="text-[11px] text-text-sub">
-                Tự ẩn &ldquo;45k&rdquo;, &ldquo;500.000đ&rdquo;, &ldquo;22 củ&rdquo; khi bật Privacy Mode
-              </p>
-            </div>
+            <p className="text-xs font-bold text-text-main">
+              Ẩn số tiền trong ghi chú
+            </p>
             <Switch
               checked={deviceConfig.redactNotesInPrivacyMode ?? true}
               onCheckedChange={(checked) =>
@@ -492,7 +465,7 @@ export function HubTab({ vm }: HubTabProps) {
           >
             <span className="inline-flex items-center gap-1.5">
               <Bug size={15} />
-              Nhật ký sự cố trên thiết bị (Ring-Buffer)
+              Nhật ký lỗi
             </span>
             <span>{showCrashLogs ? 'Ẩn' : 'Xem'}</span>
           </button>
@@ -501,7 +474,7 @@ export function HubTab({ vm }: HubTabProps) {
             <div className="space-y-2 text-[11px]">
               {crashLogs.length === 0 ? (
                 <p className="text-tone-emerald font-semibold">
-                  Không có lỗi runtime nào được ghi nhận ✓
+                  Chưa ghi nhận lỗi nào ✓
                 </p>
               ) : (
                 <>

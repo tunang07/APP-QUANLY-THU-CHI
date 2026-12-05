@@ -77,19 +77,18 @@ export function LargeHeader({
 
   return (
     <header className="sticky top-0 z-30 w-full">
-      {/* Banner cố định không thể bỏ lỡ khi đang dùng Sandbox Demo (vibevidb_demo) */}
       {tenant === 'demo' && (
         <div
           style={{ paddingTop: 'calc(var(--safe-top) + 4px)' }}
           className="px-4 pb-2 bg-rose-600 text-white flex items-center justify-between gap-2 text-[11px] font-bold"
         >
-          <span className="truncate">🧪 CHẾ ĐỘ MINH HỌA (Sổ thật an toàn)</span>
+          <span className="truncate">Đang xem dữ liệu mẫu</span>
           <button
             type="button"
             onClick={() => void switchTenant('prod')}
             className="rounded-lg bg-white/20 hover:bg-white/30 px-2.5 py-1 text-[11px] font-extrabold shrink-0 cursor-pointer"
           >
-            Về sổ thật
+            Về dữ liệu của bạn
           </button>
         </div>
       )}
@@ -218,18 +217,9 @@ export function LargeHeader({
  * Large Title nằm trực tiếp trong luồng cuộn (ngoài `<header sticky>`):
  * Cuộn mượt tự nhiên 60fps trên Safari WebKit và hoàn toàn không bao giờ gây nhảy scrollTop!
  */
-export function LargePageTitle({
-  title,
-  subtitle,
-}: {
-  title: string;
-  subtitle?: string;
-}) {
+export function LargePageTitle({ title }: { title: string }) {
   return (
-    <div className="px-4 pt-2 pb-2.5 bg-app-bg">
-      {subtitle && (
-        <p className="text-xs font-medium text-text-sub mb-0.5">{subtitle}</p>
-      )}
+    <div className="px-4 pt-1.5 pb-2 bg-app-bg">
       <h1 className="text-[26px] leading-tight font-extrabold tracking-tight text-text-main">
         {title}
       </h1>

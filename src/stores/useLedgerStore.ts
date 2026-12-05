@@ -774,7 +774,7 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
       const cmdId = uuidv7();
       pushUndo({
         id: cmdId,
-        label: undoLabel ?? `Hoàn tác ${stamped.length} bút toán đối soát`,
+        label: undoLabel ?? `Hoàn tác ${stamped.length} giao dịch cập nhật số dư`,
         type: 'add_entries',
         entryIds: stamped.map((e) => e.id),
       });

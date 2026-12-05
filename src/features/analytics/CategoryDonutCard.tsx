@@ -79,14 +79,9 @@ export function CategoryDonutCard({
   return (
     <Card className="p-4 space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-bold text-text-main">
-            Cơ cấu &amp; Ngân sách từng danh mục
-          </h2>
-          <p className="text-[11px] text-text-dim">
-            Vạch dọc là tiến độ thời gian chu kỳ ({Math.round(timeProgressRatio * 100)}%)
-          </p>
-        </div>
+        <h2 className="text-sm font-bold text-text-main">
+          Chi tiêu theo danh mục
+        </h2>
         {selectedSlice && (
           <button
             type="button"
@@ -198,7 +193,7 @@ export function CategoryDonutCard({
                       {item.name}
                     </p>
                     <p className="text-[11px] text-text-dim tabular-money">
-                      {item.txCount} bút toán
+                      {item.txCount} giao dịch
                       {item.monthlyBudget
                         ? ` • ${usedPct}% hạn mức ${formatMoney(item.monthlyBudget, { compact: true })}`
                         : ` • ${item.sharePct.toFixed(1)}%`}

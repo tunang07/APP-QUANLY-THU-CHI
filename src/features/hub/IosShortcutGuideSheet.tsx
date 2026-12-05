@@ -51,10 +51,10 @@ export function IosShortcutGuideSheet() {
                 weight="duotone"
                 className="text-tone-emerald"
               />
-              Phím tắt iPhone 13 (Không tách DB)
+              Phím tắt iPhone
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Hướng dẫn tạo Apple Shortcut đọc giọng nói gắn chữ ký [VIBEVÍ] tránh lỗi tách đôi bộ nhớ giữa Safari và PWA
+              Hướng dẫn cài phím tắt đọc giọng nói và dán nhanh tin nhắn ngân hàng trên iPhone
             </Drawer.Description>
             <button
               type="button"
@@ -74,14 +74,14 @@ export function IosShortcutGuideSheet() {
                 className="text-tone-amber shrink-0 mt-0.5"
               />
               <p className="text-text-main leading-relaxed">
-                <strong>Lưu ý kỹ thuật iOS:</strong> Không dùng hành động <em>&ldquo;Mở URL&rdquo;</em> trong Shortcuts vì iOS sẽ mở Safari (có kho dữ liệu <strong>tách riêng</strong> với ứng dụng ngoài Màn hình chính!).
+                <strong>Lưu ý trên iOS:</strong> Nên sao chép vào bảng nhớ tạm rồi mở icon <strong>VibeVí</strong> ngoài Màn hình chính thay vì dùng hành động <em>&ldquo;Mở URL&rdquo;</em> trong Shortcuts (tránh mở sang Safari riêng).
               </p>
             </Card>
 
             <Card className="p-3.5 bg-elevated-bg space-y-2.5 text-xs">
               <p className="font-extrabold text-tone-emerald flex items-center gap-1.5">
                 <ClipboardText size={15} weight="duotone" />
-                Luồng chuẩn Offline 100% (Chữ ký [VIBEVÍ])
+                Ghi âm bằng Chạm mặt lưng
               </p>
 
               <div className="flex gap-2">
@@ -108,23 +108,23 @@ export function IosShortcutGuideSheet() {
                   3
                 </span>
                 <p className="text-text-main leading-relaxed">
-                  Gán phím tắt vào <strong>Back Tap (Chạm 2 lần mặt lưng)</strong>. Khi mở icon <strong>VibeVí</strong> ngoài Màn hình chính, bấm <strong>(+) → Dán</strong> là NLP 5 tầng tự bóc tách 100% đúng vào sổ thật!
+                  Gán phím tắt vào <strong>Chạm mặt lưng (Back Tap)</strong>. Mở <strong>VibeVí</strong> ngoài Màn hình chính rồi bấm <strong>(+) → Dán</strong> để tự động điền số tiền, ví và danh mục.
                 </p>
               </div>
             </Card>
 
             <Card className="p-3 bg-indigo-500/8 border-indigo-500/25 text-xs space-y-1">
               <p className="font-bold text-tone-indigo">
-                Dán trực tiếp SMS / Biến động 8 Ngân hàng VN!
+                Dán tin nhắn ngân hàng
               </p>
               <p className="text-text-sub leading-relaxed">
-                Copy thông báo trừ tiền của <strong>VietinBank (iPay), Agribank, VCB, MB Bank, Techcombank, BIDV, TPBank, MoMo</strong> rồi bấm nút <strong>Dán</strong> — Regex 0ms tự tách số tiền, ví và danh mục. (Lưu ý: Apple chặn Automation bắt OTT Push bên thứ 3, nên chỉ Apple Pay Wallet / SMS Banking / dán thủ công là hợp lệ trên iOS.)
+                Sao chép thông báo giao dịch từ <strong>VietinBank, Agribank, VCB, MB Bank, Techcombank, BIDV, TPBank, MoMo</strong> rồi bấm <strong>Dán</strong> trong màn hình Thêm giao dịch.
               </p>
             </Card>
 
             <Button className="w-full" onClick={() => void copySample()}>
               <Copy size={16} weight="bold" />
-              Chép mẫu lệnh [VIBEVÍ]
+              Chép mẫu thử
             </Button>
           </div>
         </Drawer.Content>

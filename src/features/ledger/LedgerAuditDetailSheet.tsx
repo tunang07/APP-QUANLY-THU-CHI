@@ -14,44 +14,54 @@ import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { resolveCycleKeyForDate } from '@/domain/finance/budgetCycle';
-import type { AuditReadonlyReason } from '@/domain/ledger/types';
+import type { AccountType, AuditReadonlyReason } from '@/domain/ledger/types';
 import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
+
+const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
+  asset_wallet: 'Ví',
+  asset_envelope: 'Quỹ tiết kiệm',
+  receivable: 'Phải thu',
+  payable: 'Phải trả',
+  income: 'Thu nhập',
+  expense: 'Chi tiêu',
+  equity: 'Điều chỉnh',
+};
 
 const REASON_META: Record<
   AuditReadonlyReason,
   { label: string; hint: string; recreateTarget: string }
 > = {
   debt: {
-    label: 'Bút toán Công nợ / Chia hóa đơn nhóm',
-    hint: 'Khóa cấu trúc tài khoản công nợ để bảo toàn chính xác số dư phải thu/phải trả và không biến đổi thành chi tiêu thường.',
-    recreateTarget: 'Sổ Nợ',
+    label: 'Khoản nợ / Chia tiền nhóm',
+    hint: 'Giữ nguyên số tiền và đối tác để số dư nợ luôn khớp. Bạn có thể sửa ghi chú, ngày hoặc xóa để tạo lại.',
+    recreateTarget: 'Sổ nợ',
   },
   reconciliation: {
-    label: 'Bút toán Số dư đầu kỳ / Đối soát',
-    hint: 'Khóa bút toán đối ứng Vốn (Equity) để bảo toàn chính xác số dư ví và không làm sai lệch báo cáo thu chi.',
-    recreateTarget: 'Đối Soát Ví',
+    label: 'Số dư ban đầu / Cập nhật số dư',
+    hint: 'Giữ nguyên mức điều chỉnh để số dư ví luôn khớp. Bạn có thể sửa ghi chú, ngày hoặc xóa để cập nhật lại.',
+    recreateTarget: 'Quản lý ví',
   },
   envelope_transfer: {
-    label: 'Bút toán Nạp / Rút Hũ Phong bì',
-    hint: 'Bút toán dịch chuyển giữa Ví mẹ và Hũ tích lũy được khóa cấu trúc tài khoản để tuyệt đối không bị ép nhầm thành chuyển ví thường làm lệch số dư Hũ.',
-    recreateTarget: 'Hũ Tích Lũy',
+    label: 'Nạp / Rút quỹ tiết kiệm',
+    hint: 'Giữ nguyên số tiền giữa ví và quỹ tiết kiệm. Bạn có thể sửa ghi chú, ngày hoặc xóa để tạo lại.',
+    recreateTarget: 'Quỹ tiết kiệm',
   },
   credit_settlement: {
-    label: 'Bút toán Tất toán Thẻ Tín dụng',
-    hint: 'Gắn liền với dư nợ sao kê Thẻ Tín dụng. Bạn chỉ có thể sửa ghi chú/ngày hoặc hủy mềm để tất toán lại chuẩn xác trong Quản lý Ví.',
-    recreateTarget: 'Quản Lý Ví',
+    label: 'Thanh toán thẻ tín dụng',
+    hint: 'Liên kết với dư nợ sao kê thẻ tín dụng. Bạn có thể sửa ghi chú, ngày hoặc xóa để thanh toán lại.',
+    recreateTarget: 'Quản lý ví',
   },
   archived_wallet: {
-    label: 'Bút toán gắn với Tài khoản đã Ẩn mềm',
-    hint: 'Tài khoản liên quan đã được ẩn (Soft-Archive) để giữ lịch sử nguyên vẹn. Muốn đổi số tiền, hãy khôi phục tài khoản đó trong Quản lý Ví trước.',
-    recreateTarget: 'Quản Lý Ví',
+    label: 'Gắn với tài khoản đã ẩn',
+    hint: 'Tài khoản liên quan đang được ẩn. Hãy hiện lại tài khoản trong Quản lý ví nếu muốn thay đổi số tiền.',
+    recreateTarget: 'Quản lý ví',
   },
   multi_posting: {
-    label: 'Bút toán Đa dòng Phức hợp',
-    hint: 'Bút toán có nhiều hơn 2 dòng hạch toán đặc biệt được khóa cấu trúc số tiền để bảo đảm tổng Postings luôn cân bằng = 0đ.',
-    recreateTarget: 'Tiện Ích',
+    label: 'Giao dịch nhiều tài khoản',
+    hint: 'Giao dịch phân bổ qua nhiều tài khoản. Bạn có thể sửa ghi chú, ngày hoặc xóa để tạo lại.',
+    recreateTarget: 'Tiện ích',
   },
 };
 
@@ -126,13 +136,11 @@ export function LedgerAuditDetailSheet() {
         occurredAt: nextDate,
         budgetCycle: resolvedCycle,
       });
-      toast.success(
-        'Đã cập nhật ghi chú & ngày hạch toán (giữ nguyên 100% postings)!'
-      );
+      toast.success('Đã cập nhật thông tin giao dịch');
       closeAuditDetail();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : 'Không thể cập nhật bút toán'
+        err instanceof Error ? err.message : 'Không thể cập nhật giao dịch'
       );
     } finally {
       setSaving(false);
@@ -147,13 +155,13 @@ export function LedgerAuditDetailSheet() {
     closeAuditDetail();
     if (!removed) return;
 
-    toast('Đã hủy mềm bút toán — bạn có thể tạo lại chính xác hơn', {
+    toast('Đã xóa giao dịch — bạn có thể tạo lại mới', {
       description: removed.entry.note,
       action: {
         label: 'Hoàn tác',
         onClick: () => {
           void undoCommandById(removed.undoCommandId).then((lbl) => {
-            if (lbl) toast.success('Đã khôi phục nguyên trạng bút toán!');
+            if (lbl) toast.success('Đã khôi phục giao dịch');
           });
         },
       },
@@ -186,10 +194,10 @@ export function LedgerAuditDetailSheet() {
           <div className="px-4 pb-3 flex items-center justify-between border-b border-subtle-border">
             <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-2">
               <Scales size={19} weight="duotone" className="text-tone-amber" />
-              Chi tiết Bút toán Kế toán Kép
+              Chi tiết giao dịch
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Xem từng dòng hạch toán và sửa an toàn ghi chú hoặc ngày mà không làm hỏng cấu trúc kế toán
+              Xem chi tiết dòng tiền và cập nhật ghi chú hoặc ngày giao dịch
             </Drawer.Description>
             <button
               type="button"
@@ -212,13 +220,13 @@ export function LedgerAuditDetailSheet() {
               </p>
             </Card>
 
-            {/* Bảng hạch toán từng dòng Posting */}
+            {/* Chi tiết dòng tiền */}
             <Card className="p-3.5 bg-elevated-bg space-y-2">
               <div className="flex items-center justify-between text-[11px] font-bold text-text-sub">
-                <span>CÁC DÒNG HẠCH TOÁN (POSTINGS)</span>
+                <span>CHI TIẾT DÒNG TIỀN</span>
                 <span className="inline-flex items-center gap-1 text-tone-emerald">
                   <CheckCircle size={13} weight="fill" />
-                  Σ = {postingSum}đ
+                  {postingSum === 0 ? 'Cân đối' : 'Chênh lệch'}
                 </span>
               </div>
 
@@ -237,7 +245,7 @@ export function LedgerAuditDetailSheet() {
                             {acc?.name ?? p.accountId}
                           </p>
                           <p className="text-[11px] text-text-dim">
-                            {acc?.type ?? 'account'}
+                            {acc ? ACCOUNT_TYPE_LABELS[acc.type] : 'Tài khoản'}
                           </p>
                         </div>
                       </div>
@@ -257,11 +265,11 @@ export function LedgerAuditDetailSheet() {
               </div>
             </Card>
 
-            {/* Chỉ cho sửa trường phi kế toán: Ghi chú, Ngày, Kỳ ngân sách */}
+            {/* Cập nhật ghi chú, ngày, kỳ */}
             <div className="space-y-2.5">
               <div>
                 <label className="text-[11px] font-bold text-text-sub block mb-1">
-                  Ghi chú (sửa an toàn)
+                  Ghi chú
                 </label>
                 <input
                   type="text"
@@ -274,7 +282,7 @@ export function LedgerAuditDetailSheet() {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-[11px] font-bold text-text-sub block mb-1">
-                    Ngày hạch toán
+                    Ngày giao dịch
                   </label>
                   <input
                     type="date"
@@ -296,7 +304,7 @@ export function LedgerAuditDetailSheet() {
                 </div>
                 <div>
                   <label className="text-[11px] font-bold text-text-sub block mb-1">
-                    Kỳ ngân sách (YYYY-MM)
+                    Kỳ chi tiêu
                   </label>
                   <input
                     type="text"
@@ -316,7 +324,7 @@ export function LedgerAuditDetailSheet() {
                 disabled={saving}
                 onClick={() => void handleSaveMetadata()}
               >
-                Lưu ghi chú &amp; ngày hạch toán
+                Lưu thay đổi
               </Button>
 
               <Button
@@ -326,7 +334,7 @@ export function LedgerAuditDetailSheet() {
                 onClick={() => void handleCancelAndRecreate()}
               >
                 <Trash size={14} weight="bold" />
-                Hủy &amp; Tạo lại trong {meta.recreateTarget}
+                Xóa &amp; Tạo lại trong {meta.recreateTarget}
               </Button>
             </div>
           </div>

@@ -162,14 +162,7 @@ export function SavingsJarsSection({ vm }: SavingsJarsSectionProps) {
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <PiggyBank size={19} weight="duotone" className="text-tone-indigo" />
-          <div>
-            <h2 className="text-sm font-bold text-text-main">
-              Hũ tích lũy &amp; Quỹ phong bì (Sinking Funds)
-            </h2>
-            <p className="text-[11px] text-text-dim">
-              Khoanh trực tiếp từ ví mẹ — 0% đếm trùng, hỗ trợ nạp &amp; rút
-            </p>
-          </div>
+          <h2 className="text-sm font-bold text-text-main">Quỹ tiết kiệm</h2>
         </div>
 
         <Button
@@ -307,11 +300,11 @@ export function SavingsJarsSection({ vm }: SavingsJarsSectionProps) {
             <div className="mx-auto h-1.5 w-11 rounded-full bg-zinc-400/40" />
             <Drawer.Title className="text-base font-extrabold text-text-main">
               {moveTarget?.direction === 'deposit'
-                ? `Bỏ ống vào "${moveTarget.envelope.name}"`
-                : `Rút từ "${moveTarget?.envelope.name}" về ví mẹ`}
+                ? `Nạp vào "${moveTarget.envelope.name}"`
+                : `Rút từ "${moveTarget?.envelope.name}" về ví`}
             </Drawer.Title>
-            <Drawer.Description className="text-xs text-text-sub">
-              Thực hiện bằng bút toán chuyển nội bộ Sổ cái Kép — tổng tài sản ròng giữ nguyên.
+            <Drawer.Description className="sr-only">
+              Chuyển tiền giữa ví và quỹ tiết kiệm
             </Drawer.Description>
 
             <input
@@ -365,7 +358,7 @@ export function SavingsJarsSection({ vm }: SavingsJarsSectionProps) {
             <div className="mx-auto h-1.5 w-11 rounded-full bg-zinc-400/40" />
             <div className="flex items-center justify-between">
               <Drawer.Title className="text-base font-extrabold text-text-main">
-                Mở quỹ tích lũy mới (Sinking Fund)
+                Tạo quỹ tiết kiệm mới
               </Drawer.Title>
               <Drawer.Description className="sr-only">
                 Tạo quỹ tích lũy gắn với một ví ngân hàng mẹ

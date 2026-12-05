@@ -81,23 +81,11 @@ const MonthEndCloseSheetLazy = lazy(() =>
   }))
 );
 
-const TAB_TITLES: Record<AppTabId, { title: string; subtitle: string }> = {
-  overview: {
-    title: 'Tổng quan',
-    subtitle: 'Sổ cái phản chiếu chuẩn Double-Entry',
-  },
-  ledger: {
-    title: 'Sổ cái',
-    subtitle: 'Tìm toàn lịch sử & lọc theo hành vi dòng tiền',
-  },
-  analytics: {
-    title: 'Phân tích',
-    subtitle: 'Chống nhiễu chi cố định, sự kiện & khung giờ',
-  },
-  hub: {
-    title: 'Tiện ích',
-    subtitle: 'Hũ phong bì, Sổ nợ kép, Sao lưu AES-256 & AI',
-  },
+const TAB_TITLES: Record<AppTabId, string> = {
+  overview: 'Tổng quan',
+  ledger: 'Giao dịch',
+  analytics: 'Phân tích',
+  hub: 'Tiện ích',
 };
 
 const TabLoadingFallback = (
@@ -162,7 +150,7 @@ export function AppShell() {
     setHeaderCollapsed(false);
   }, [activeTab]);
 
-  const headerMeta = TAB_TITLES[activeTab];
+  const pageTitle = TAB_TITLES[activeTab];
 
   return (
     <div
@@ -174,17 +162,14 @@ export function AppShell() {
         className="flex-1 overflow-y-auto no-scrollbar overscroll-y-contain"
       >
         <LargeHeader
-          title={headerMeta.title}
+          title={pageTitle}
           cycleLabel={vm.cycleWindow.label}
           collapsed={headerCollapsed}
           showCyclePicker={activeTab !== 'hub'}
         />
 
         <div ref={titleSentinelRef}>
-          <LargePageTitle
-            title={headerMeta.title}
-            subtitle={headerMeta.subtitle}
-          />
+          <LargePageTitle title={pageTitle} />
         </div>
 
         <PwaUpdateBanner />
@@ -199,26 +184,26 @@ export function AppShell() {
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
           >
             {activeTab === 'overview' && (
-              <WidgetErrorBoundary name="Tab Tổng quan">
+              <WidgetErrorBoundary name="Tổng quan">
                 <OverviewTab vm={vm} />
               </WidgetErrorBoundary>
             )}
             {activeTab === 'ledger' && (
-              <WidgetErrorBoundary name="Tab Sổ cái">
+              <WidgetErrorBoundary name="Giao dịch">
                 <Suspense fallback={TabLoadingFallback}>
                   <LedgerTabLazy vm={vm} />
                 </Suspense>
               </WidgetErrorBoundary>
             )}
             {activeTab === 'analytics' && (
-              <WidgetErrorBoundary name="Tab Phân tích">
+              <WidgetErrorBoundary name="Phân tích">
                 <Suspense fallback={TabLoadingFallback}>
                   <AnalyticsTabLazy vm={vm} />
                 </Suspense>
               </WidgetErrorBoundary>
             )}
             {activeTab === 'hub' && (
-              <WidgetErrorBoundary name="Tab Tiện ích">
+              <WidgetErrorBoundary name="Tiện ích">
                 <Suspense fallback={TabLoadingFallback}>
                   <HubTabLazy vm={vm} />
                 </Suspense>

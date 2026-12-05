@@ -78,14 +78,9 @@ export function WhatIfSimulatorSection({ vm }: WhatIfSimulatorSectionProps) {
     <Card className="p-4 space-y-3">
       <div className="flex items-center gap-2">
         <Calculator size={19} weight="duotone" className="text-tone-emerald" />
-        <div>
-          <h2 className="text-sm font-bold text-text-main">
-            Giả lập &ldquo;Mua món này có ổn không?&rdquo; (What-If)
-          </h2>
-          <p className="text-[11px] text-text-dim">
-            Đo tác động lên hạn mức chi hằng ngày &amp; tiền mặt khả dụng
-          </p>
-        </div>
+        <h2 className="text-sm font-bold text-text-main">
+          Ước tính trước khi mua
+        </h2>
       </div>
 
       {isDisabledState ? (
@@ -93,8 +88,8 @@ export function WhatIfSimulatorSection({ vm }: WhatIfSimulatorSectionProps) {
           <Info size={16} weight="duotone" className="text-tone-indigo shrink-0 mt-0.5" />
           <span>
             {safeToSpend.isUninitialized
-              ? 'Hãy nhập số dư đầu kỳ cho VietinBank / Agribank hoặc ghi khoản lương đầu tiên để kích hoạt bộ giả lập chính xác.'
-              : 'Bộ giả lập chỉ áp dụng cho chu kỳ hiện tại hoặc tương lai — hãy chuyển về kỳ đang chạy.'}
+              ? 'Nhập số dư ban đầu hoặc thêm khoản lương để sử dụng ước tính.'
+              : 'Tính năng ước tính chỉ áp dụng cho kỳ hiện tại hoặc kỳ sắp tới.'}
           </span>
         </div>
       ) : (
@@ -186,9 +181,7 @@ export function WhatIfSimulatorSection({ vm }: WhatIfSimulatorSectionProps) {
 
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <div className="rounded-xl bg-card-bg/85 p-2.5">
-                  <span className="text-text-dim block">
-                    Safe-to-Spend / ngày
-                  </span>
+                  <span className="text-text-dim block">Hạn mức / ngày</span>
                   <span className="font-extrabold text-text-main">
                     <MoneyDisplay amount={sim.beforeDaily} compact /> →{' '}
                     <MoneyDisplay

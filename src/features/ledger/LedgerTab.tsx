@@ -165,13 +165,13 @@ export function LedgerTab({ vm }: LedgerTabProps) {
   const handleDelete = async (entryId: string) => {
     const removed = await softDeleteEntry(entryId);
     if (!removed) return;
-    toast('Đã xóa mềm giao dịch', {
+    toast('Đã xóa giao dịch', {
       description: removed.entry.note,
       action: {
         label: 'Hoàn tác',
         onClick: () => {
           void undoCommandById(removed.undoCommandId).then((lbl) => {
-            if (lbl) toast.success('Đã khôi phục nguyên trạng bút toán!');
+            if (lbl) toast.success('Đã khôi phục giao dịch');
           });
         },
       },
@@ -180,7 +180,7 @@ export function LedgerTab({ vm }: LedgerTabProps) {
 
   return (
     <div className="px-4 space-y-3.5 pb-safe-dock">
-      {/* Thanh tìm kiếm toàn lịch sử (Pre-indexed + Deferred) */}
+      {/* Thanh tìm kiếm */}
       <div className="relative flex items-center">
         <MagnifyingGlass
           size={17}
@@ -191,7 +191,7 @@ export function LedgerTab({ vm }: LedgerTabProps) {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Tìm toàn bộ lịch sử (cơm trưa, vietinbank, #tag...)"
+          placeholder="Tìm giao dịch (cơm trưa, vietinbank, #tag...)"
           className="w-full min-h-[44px] pl-10 pr-9 rounded-2xl bg-card-bg border border-subtle-border text-base text-text-main placeholder:text-text-dim focus:outline-none focus:border-emerald-500"
         />
         {searchQuery && (
@@ -249,7 +249,7 @@ export function LedgerTab({ vm }: LedgerTabProps) {
             }
             className="min-h-[36px] rounded-full bg-card-bg border border-subtle-border px-3 text-xs font-semibold text-text-sub shrink-0"
           >
-            <option value="all">Mọi hành vi</option>
+            <option value="all">Mọi nhóm</option>
             <option value="discretionary">Linh hoạt</option>
             <option value="fixed">Cố định</option>
             <option value="irregular">Đột xuất</option>
@@ -275,7 +275,7 @@ export function LedgerTab({ vm }: LedgerTabProps) {
       <Card className="px-4 py-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 text-xs">
           <div>
-            <span className="text-text-dim block text-[11px]">Bút toán</span>
+            <span className="text-text-dim block text-[11px]">Giao dịch</span>
             <strong className="text-text-main tabular-money">{count}</strong>
           </div>
           <div className="h-6 w-px bg-subtle-border" />
@@ -289,7 +289,7 @@ export function LedgerTab({ vm }: LedgerTabProps) {
           </div>
           <div className="h-6 w-px bg-subtle-border" />
           <div>
-            <span className="text-text-dim block text-[11px]">Chi ròng</span>
+            <span className="text-text-dim block text-[11px]">Chi</span>
             <MoneyDisplay
               amount={totalOut}
               compact
@@ -304,7 +304,7 @@ export function LedgerTab({ vm }: LedgerTabProps) {
           className="inline-flex items-center gap-1 rounded-xl bg-elevated-bg border border-subtle-border px-2.5 py-1.5 text-xs font-bold text-tone-emerald cursor-pointer"
         >
           <WalletIcon size={14} weight="duotone" />
-          Đối soát
+          Các ví
         </button>
       </Card>
 
@@ -312,11 +312,11 @@ export function LedgerTab({ vm }: LedgerTabProps) {
         <EmptyState
           emoji="📒"
           title="Không có giao dịch phù hợp"
-          description="Thử chuyển sang 'Toàn lịch sử', đổi bộ lọc hoặc bấm (+) để ghi mới."
+          description="Thử chuyển sang Toàn lịch sử, đổi bộ lọc hoặc bấm (+) để thêm mới."
           action={
             <Button size="sm" onClick={() => openQuickAdd()}>
               <Plus size={15} weight="bold" />
-              Ghi giao dịch mới
+              Thêm giao dịch
             </Button>
           }
         />

@@ -22,12 +22,12 @@ export function PwaInstallBanner() {
       <div className="text-xs leading-relaxed text-text-main space-y-1">
         <div className="flex items-center gap-1.5 font-bold text-tone-indigo">
           <WarningCircle size={15} weight="duotone" className="shrink-0" />
-          <span>Cài ra Màn hình chính để chống xóa dữ liệu 7 ngày trên Safari</span>
+          <span>Thêm vào Màn hình chính để giữ dữ liệu ổn định</span>
         </div>
         <p className="text-[11.5px] text-text-sub">
-          Safari iOS có thể tự dọn bộ nhớ tab nếu không mở quá 7 ngày. Hãy bấm Chia sẻ{' '}
+          Bấm Chia sẻ{' '}
           <Export size={13} weight="bold" className="inline -mt-0.5 text-tone-indigo" />{' '}
-          rồi chọn <strong className="text-text-main">&ldquo;Thêm vào MH chính&rdquo;</strong> để chạy PWA độc lập và khóa bộ nhớ bền vững.
+          rồi chọn <strong className="text-text-main">&ldquo;Thêm vào MH chính&rdquo;</strong> để mở như ứng dụng và tránh trình duyệt tự dọn dữ liệu.
         </p>
       </div>
       <button

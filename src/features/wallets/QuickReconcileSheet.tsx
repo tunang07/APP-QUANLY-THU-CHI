@@ -98,13 +98,13 @@ export function QuickReconcileSheet() {
             : `Cập nhật nhanh số dư ${wallet.name}`),
       });
 
-      await addEntry(entry, `Hoàn tác đối soát nhanh ${wallet.name}`);
+      await addEntry(entry, `Hoàn tác cập nhật số dư ${wallet.name}`);
       toast.success(
-        `Đã cân bằng ${wallet.name} (${formatMoney(delta, { showSign: true })}) — không làm lệch báo cáo ăn tiêu!`
+        `Đã cập nhật ${wallet.name} (${formatMoney(delta, { showSign: true })})`
       );
       closeQuickReconcile();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Lỗi đối soát số dư');
+      toast.error(err instanceof Error ? err.message : 'Lỗi cập nhật số dư');
     } finally {
       submittingRef.current = false;
       setSaving(false);
@@ -127,10 +127,10 @@ export function QuickReconcileSheet() {
           <div className="flex items-center justify-between">
             <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-2">
               <Scales size={19} weight="duotone" className="text-tone-emerald" />
-              Cập nhật số dư nhanh (5 giây)
+              Cập nhật số dư
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Nhập số dư thực tế đang hiện trên App Ngân hàng hoặc trong ví để tự động cân bằng không cần nhớ từng giao dịch nhỏ bị quên
+              Nhập số dư thực tế đang có để tự động điều chỉnh chênh lệch
             </Drawer.Description>
             <button
               type="button"
@@ -181,12 +181,11 @@ export function QuickReconcileSheet() {
                   className="w-full min-h-[48px] rounded-2xl bg-elevated-bg border border-subtle-border px-4 text-xl font-extrabold tabular-money text-text-main focus:outline-none focus:border-emerald-500"
                 />
                 <p className="text-[11.5px] text-text-sub leading-relaxed">
-                  Khoản chênh lệch sẽ ghi thành bút toán{' '}
-                  <strong className="text-text-main">Đối soát</strong>:{' '}
+                  Mức điều chỉnh:{' '}
                   <strong className="text-tone-emerald tabular-money">
                     {formatMoney(delta, { showSign: true })}
                   </strong>{' '}
-                  (tách riêng khỏi chi tiêu sinh hoạt để biểu đồ luôn sạch).
+                  (không tính vào chi tiêu kỳ này).
                 </p>
               </div>
 

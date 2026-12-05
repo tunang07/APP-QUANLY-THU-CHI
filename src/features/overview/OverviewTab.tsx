@@ -107,7 +107,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
       triggerSuccess();
       confetti({ particleCount: 70, spread: 65, origin: { y: 0.7 } });
       toast.success(
-        `Đã mở Sandbox Minh họa (${res.entryCount} bút toán kép) — Sổ thật của bạn hoàn toàn tách biệt!`
+        `Đang xem dữ liệu mẫu (${res.entryCount} giao dịch). Dữ liệu của bạn được giữ riêng.`
       );
     } finally {
       setSeeding(false);
@@ -169,7 +169,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
       setSelectedCycle(resolveActiveCycleFromSettings(obPaydayDay));
       triggerSuccess();
       confetti({ particleCount: 55, spread: 60, origin: { y: 0.7 } });
-      toast.success('Đã khởi tạo Sổ cái cá nhân thành công!');
+      toast.success('Đã thiết lập xong số dư ban đầu');
     } finally {
       setObSaving(false);
     }
@@ -180,13 +180,13 @@ export function OverviewTab({ vm }: OverviewTabProps) {
     const removed = await softDeleteEntry(entryId);
     if (!removed) return;
 
-    toast('Đã chuyển bút toán vào thùng rác mềm', {
-      description: removed.entry.note || 'Giao dịch sổ cái',
+    toast('Đã xóa giao dịch', {
+      description: removed.entry.note || 'Giao dịch',
       action: {
         label: 'Hoàn tác',
         onClick: () => {
           void undoCommandById(removed.undoCommandId).then((lbl) => {
-            if (lbl) toast.success('Đã khôi phục nguyên trạng bút toán!');
+            if (lbl) toast.success('Đã khôi phục giao dịch');
           });
         },
       },
@@ -231,11 +231,11 @@ export function OverviewTab({ vm }: OverviewTabProps) {
             <div className="text-xs">
               <p className="font-bold text-text-main">
                 {daysSinceBackup === null
-                  ? 'Chưa có bản sao lưu iCloud nào'
-                  : `Đã ${daysSinceBackup} ngày bạn chưa sao lưu sổ`}
+                  ? 'Chưa có bản sao lưu nào'
+                  : `Đã ${daysSinceBackup} ngày chưa sao lưu`}
               </p>
               <p className="text-[11px] text-text-sub">
-                Xuất 1 file JSON sang iCloud để chống iOS tự dọn bộ nhớ.
+                Lưu tệp về máy hoặc iCloud để giữ an toàn dữ liệu.
               </p>
             </div>
           </div>
@@ -249,25 +249,16 @@ export function OverviewTab({ vm }: OverviewTabProps) {
         </Card>
       )}
 
-      {/* First-Run Salaried Onboarding 30 giây khi Sổ thật còn trống */}
+      {/* Thiết lập ban đầu khi chưa có giao dịch */}
       {tenant === 'prod' && allActiveEntries.length === 0 && (
         <Card className="relative overflow-hidden p-4 border-emerald-500/35 bg-gradient-to-br from-emerald-500/12 via-card-bg to-indigo-500/10 space-y-3">
-          <div className="flex items-start gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-xl shrink-0">
-              🚀
-            </div>
-            <div className="min-w-0">
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-tone-emerald">
-                <Sparkle size={12} weight="fill" />
-                Khởi tạo sổ cá nhân trong 30 giây
-              </span>
-              <h2 className="text-sm font-extrabold text-text-main mt-1">
-                Nhập số dư ban đầu VietinBank &amp; Agribank
-              </h2>
-              <p className="text-[11.5px] text-text-sub leading-relaxed">
-                Chỉ cần nhập số tiền đang có (tùy chọn) và chọn ngày nhận lương để đồng hồ Safe-to-Spend hoạt động chuẩn xác ngay.
-              </p>
-            </div>
+          <div className="space-y-0.5">
+            <h2 className="text-sm font-extrabold text-text-main">
+              Nhập số dư ban đầu
+            </h2>
+            <p className="text-[11.5px] text-text-sub">
+              Tùy chọn nhập số tiền hiện có ở VietinBank, Agribank và ngày nhận lương.
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -343,7 +334,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
               onClick={() => void handleCompleteOnboarding()}
             >
               <Check size={14} weight="bold" />
-              {obSaving ? 'Đang khởi tạo...' : 'Khởi tạo sổ của tôi'}
+              {obSaving ? 'Đang lưu...' : 'Bắt đầu sử dụng'}
             </Button>
             <Button
               size="sm"
@@ -351,7 +342,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
               onClick={() => void handleOpenDemoSandbox()}
               disabled={seeding}
             >
-              {seeding ? 'Đang tạo...' : '🧪 Xem Sandbox Minh họa'}
+              {seeding ? 'Đang tạo...' : 'Xem dữ liệu mẫu'}
             </Button>
           </div>
         </Card>
@@ -387,18 +378,18 @@ export function OverviewTab({ vm }: OverviewTabProps) {
               </span>
             </div>
             <p className="text-sm font-bold text-text-main leading-snug">
-              Nhập số dư ban đầu VietinBank / Agribank ở trên hoặc ghi khoản lương đầu tiên để kích hoạt đồng hồ Safe-to-Spend.
+              Nhập số dư ban đầu hoặc thêm khoản lương đầu tiên để tính hạn mức chi mỗi ngày.
             </p>
             <div className="flex flex-wrap gap-2 pt-0.5">
               <Button size="sm" onClick={() => setPaydayWizardOpen(true)}>
-                💼 Ghi &amp; Phân bổ Lương
+                Phân bổ lương
               </Button>
               <Button
                 size="sm"
                 variant="secondary"
                 onClick={() => setMonthEndCloseOpen(true)}
               >
-                ⚖️ Nhập số dư đầu kỳ
+                Nhập số dư ban đầu
               </Button>
             </div>
           </div>
@@ -546,7 +537,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
         )}
       </Card>
 
-      {/* Dải thao tác nhanh cho Người nhận lương */}
+      {/* Thao tác nhanh */}
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
@@ -556,10 +547,10 @@ export function OverviewTab({ vm }: OverviewTabProps) {
           <span className="text-lg">💼</span>
           <div className="min-w-0">
             <p className="text-xs font-extrabold text-text-main truncate">
-              Phân bổ Lương
+              Phân bổ lương
             </p>
             <p className="text-[10.5px] text-text-dim truncate">
-              VietinBank → Hũ &amp; Agri
+              Chia vào ví &amp; quỹ
             </p>
           </div>
         </button>
@@ -571,22 +562,22 @@ export function OverviewTab({ vm }: OverviewTabProps) {
           <span className="text-lg">🧾</span>
           <div className="min-w-0">
             <p className="text-xs font-extrabold text-text-main truncate">
-              Đối soát 5 phút
+              Đối chiếu số dư
             </p>
             <p className="text-[10.5px] text-text-dim truncate">
-              Khớp App NH &amp; Khóa sổ
+              Cập nhật cuối kỳ
             </p>
           </div>
         </button>
       </div>
 
-      {/* 3. TRỢ LÝ CẢNH BÁO THÔNG MINH (100% PRIVACY SAFE) */}
+      {/* 3. GỢI Ý KỲ NÀY */}
       {insights.length > 0 && (
         <section className="space-y-2">
           <div className="flex items-center justify-between px-0.5">
             <h2 className="text-sm font-bold text-text-main flex items-center gap-1.5">
               <Sparkle size={15} weight="fill" className="text-tone-emerald" />
-              Trợ lý cảnh báo thông minh
+              Gợi ý kỳ này
             </h2>
             <button
               type="button"
@@ -594,7 +585,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
               className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-1 text-[11px] font-bold text-tone-indigo cursor-pointer"
             >
               <PlayCircle size={14} weight="fill" />
-              Wrapped
+              Tổng kết
             </button>
           </div>
 
@@ -637,12 +628,10 @@ export function OverviewTab({ vm }: OverviewTabProps) {
         </section>
       )}
 
-      {/* 4. HỆ THỐNG VÍ & NGÂN HÀNG (+ NÚT CẬP NHẬT SỐ DƯ NHANH 5 GIÂY) */}
+      {/* 4. CÁC VÍ CỦA BẠN */}
       <section className="space-y-2">
         <div className="flex items-center justify-between px-0.5">
-          <h2 className="text-sm font-bold text-text-main">
-            Ví khả dụng &amp; Đối soát nhanh
-          </h2>
+          <h2 className="text-sm font-bold text-text-main">Các ví của bạn</h2>
           <button
             type="button"
             onClick={() => setWalletManagerOpen(true)}
@@ -675,8 +664,8 @@ export function OverviewTab({ vm }: OverviewTabProps) {
                   </span>
                   <button
                     type="button"
-                    aria-label={`Đối soát nhanh ${w.name}`}
-                    title="Cập nhật số dư nhanh (5 giây)"
+                    aria-label={`Cập nhật số dư ${w.name}`}
+                    title="Cập nhật số dư"
                     onClick={(e) => {
                       e.stopPropagation();
                       triggerLight();
@@ -702,7 +691,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
                   />
                   {bankTotal !== freeBal && (
                     <p className="text-[11px] text-text-dim tabular-money mt-0.5">
-                      App NH: <MoneyDisplay amount={bankTotal} compact />
+                      Tổng ví: <MoneyDisplay amount={bankTotal} compact />
                     </p>
                   )}
                 </div>
@@ -715,23 +704,16 @@ export function OverviewTab({ vm }: OverviewTabProps) {
       {/* 5. GIAO DỊCH GẦN ĐÂY */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-0.5">
-          <div>
-            <h2 className="text-sm font-bold text-text-main">
-              Bút toán gần đây
-            </h2>
-            {dayGroups.length > 0 && (
-              <p className="text-[11px] text-text-dim">
-                Chạm để sửa • Vuốt trái để xóa mềm (có Hoàn tác)
-              </p>
-            )}
-          </div>
+          <h2 className="text-sm font-bold text-text-main">
+            Giao dịch gần đây
+          </h2>
           {dayGroups.length > 0 && (
             <button
               type="button"
               onClick={() => setActiveTab('ledger')}
               className="inline-flex items-center gap-1 text-xs font-bold text-tone-emerald cursor-pointer"
             >
-              Mở sổ
+              Xem tất cả
               <ArrowRight size={13} weight="bold" />
             </button>
           )}
@@ -740,12 +722,12 @@ export function OverviewTab({ vm }: OverviewTabProps) {
         {dayGroups.length === 0 ? (
           <EmptyState
             emoji="📒"
-            title="Chưa có giao dịch trong chu kỳ này"
-            description="Bấm dấu (+) ở giữa thanh điều hướng dưới cùng để ghi chép dưới 2 giây."
+            title="Chưa có giao dịch trong kỳ này"
+            description="Bấm dấu (+) ở giữa thanh điều hướng dưới cùng để thêm khoản thu chi đầu tiên."
             action={
               <Button size="sm" onClick={() => openQuickAdd()}>
                 <Plus size={15} weight="bold" />
-                Ghi khoản đầu tiên
+                Thêm giao dịch
               </Button>
             }
           />

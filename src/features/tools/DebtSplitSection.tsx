@@ -161,7 +161,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
         });
         await addEntry(entry);
         toast.success(
-          `Đã ghi bút toán nợ kép với ${cp.name} (${formatMoney(amt)}) — số dư ví đã cân bằng!`
+          `Đã lưu khoản nợ với ${cp.name} (${formatMoney(amt)})`
         );
         setSplitSheetOpen(false);
         return;
@@ -213,9 +213,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
       });
 
       await addEntry(entry);
-      toast.success(
-        `Đã tạo 1 bút toán chia bill chuẩn kép (${friendShares.length} người)!`
-      );
+      toast.success(`Đã chia hóa đơn cho ${friendShares.length} người`);
       setSplitSheetOpen(false);
     } finally {
       submittingRef.current = false;
@@ -279,14 +277,9 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <HandCoins size={19} weight="duotone" className="text-tone-emerald" />
-          <div>
-            <h2 className="text-sm font-bold text-text-main">
-              Sổ nợ Sổ cái Kép &amp; Chia bill nhóm
-            </h2>
-            <p className="text-[11px] text-text-dim">
-              Theo dõi tiền ứng hộ đồng nghiệp &amp; trả nợ từng phần không lệch ví
-            </p>
-          </div>
+          <h2 className="text-sm font-bold text-text-main">
+            Sổ nợ &amp; Chia tiền
+          </h2>
         </div>
 
         <Button
@@ -427,7 +420,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
               className="w-full"
               onClick={() => void handleConfirmPartialSettle()}
             >
-              Xác nhận bút toán tất toán
+              Xác nhận thanh toán
             </Button>
           </Drawer.Content>
         </Drawer.Portal>
@@ -550,10 +543,10 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
             <div className="mx-auto mt-2.5 mb-2 h-1.5 w-11 rounded-full bg-zinc-400/40" />
             <div className="px-4 pb-2.5 flex items-center justify-between border-b border-subtle-border">
               <Drawer.Title className="text-base font-extrabold text-text-main">
-                Chia bill nhóm &amp; Ghi nợ kép
+                Chia tiền nhóm &amp; Ghi nợ
               </Drawer.Title>
               <Drawer.Description className="sr-only">
-                Tạo bút toán chia hóa đơn nhóm với danh mục tùy chọn hoặc ghi nợ 1-1 cân bằng ví
+                Chia hóa đơn nhóm hoặc ghi khoản vay mượn cá nhân
               </Drawer.Description>
               <button
                 type="button"
@@ -737,7 +730,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
                 className="w-full"
                 onClick={() => void handleSubmitDebtOrSplit()}
               >
-                Ghi bút toán Sổ cái Kép
+                Lưu giao dịch
               </Button>
             </div>
           </Drawer.Content>

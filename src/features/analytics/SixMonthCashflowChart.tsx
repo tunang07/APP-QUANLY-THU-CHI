@@ -51,13 +51,24 @@ export function SixMonthCashflowChart({ data }: SixMonthCashflowChartProps) {
 
   return (
     <Card className="p-4 space-y-3">
-      <div>
+      <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold text-text-main">
-          Dòng tiền 6 chu kỳ &amp; Tỉ lệ tiết kiệm
+          Thu chi 6 kỳ gần nhất
         </h2>
-        <p className="text-[11px] text-text-dim">
-          Thu (Xanh) • Chi ròng (Hồng) • % Tiết kiệm (Tím)
-        </p>
+        <div className="flex items-center gap-2 text-[11px] text-text-dim">
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            Thu
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-rose-500" />
+            Chi
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-indigo-500" />
+            Tiết kiệm
+          </span>
+        </div>
       </div>
 
       <div className="h-[205px] w-full">

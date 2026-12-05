@@ -344,7 +344,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       ],
       occurredAt: makeTs(currMonthStart, 1, 8, 30),
       budgetCycle: currCycle,
-      note: 'Lương chính tháng này (Phân bổ VietinBank → Hũ & Agribank)',
+      note: 'Lương tháng này',
     })
   );
 
@@ -357,7 +357,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
         behavior: 'fixed',
         occurredAt: makeTs(currMonthStart, 2, 19, 0),
         budgetCycle: currCycle,
-        note: 'Tiền thuê nhà tháng này (VietinBank)',
+        note: 'Tiền thuê nhà tháng này',
         tags: ['#codinh'],
         recurringBillId: 'bill_rent',
       })
@@ -376,7 +376,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
         behavior: 'discretionary',
         occurredAt: makeTs(currMonthStart, 3, 18, 20),
         budgetCycle: currCycle,
-        note: 'Đi siêu thị WinMart cuối tuần (Tách 3 danh mục)',
+        note: 'Đi siêu thị WinMart cuối tuần',
         tags: ['#sieuthi'],
       })
     );

@@ -74,19 +74,19 @@ export function BalanceCarousel({
           {slide === 0 && (
             <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-400">
               <WalletIcon size={14} weight="fill" />
-              Tài sản ròng toàn diện
+              Tổng tài sản
             </span>
           )}
           {slide === 1 && (
             <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-400">
               <Sparkle size={14} weight="fill" />
-              Dòng tiền ròng kỳ này
+              Dòng tiền kỳ này
             </span>
           )}
           {slide === 2 && (
             <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-400">
               <PiggyBank size={14} weight="fill" />
-              Quỹ tích lũy (Envelopes)
+              Quỹ tiết kiệm
             </span>
           )}
         </div>
@@ -258,7 +258,7 @@ export function BalanceCarousel({
                   className="text-[32px] leading-none font-extrabold tracking-tight text-indigo-300"
                 />
                 <p className="mt-1.5 text-[11px] text-zinc-300">
-                  Đang khoanh vùng trong ví mẹ • Đạt {envelopePct}% mục tiêu
+                  Đạt {envelopePct}% mục tiêu
                 </p>
               </div>
 
@@ -269,10 +269,9 @@ export function BalanceCarousel({
                     style={{ width: `${envelopePct}%` }}
                   />
                 </div>
-                <div className="flex justify-between text-[11px] text-zinc-300">
-                  <span>0% đếm trùng tài sản</span>
+                <div className="flex justify-end text-[11px] text-zinc-300">
                   <span>
-                    Đích:{' '}
+                    Mục tiêu:{' '}
                     <MoneyDisplay
                       amount={totalEnvelopeTarget}
                       compact

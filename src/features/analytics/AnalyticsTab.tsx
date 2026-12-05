@@ -157,11 +157,11 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
         <EmptyState
           emoji="📈"
           title="Chưa có dữ liệu biểu đồ"
-          description="Mở Sandbox Minh họa ở Tổng quan hoặc ghi vài bút toán để xem trọn bộ 6 biểu đồ phân tích."
+          description="Xem dữ liệu mẫu ở Tổng quan hoặc thêm vài giao dịch để xem đầy đủ biểu đồ phân tích."
           action={
             <Button size="sm" onClick={() => openQuickAdd()}>
               <Plus size={15} weight="bold" />
-              Ghi giao dịch ngay
+              Thêm giao dịch
             </Button>
           }
         />
@@ -193,9 +193,9 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
             <Funnel size={14} weight="fill" />
             {excludeFixed
               ? hasExcludedEvents
-                ? 'Đang ẩn Chi cố định & Sự kiện'
-                : 'Đang ẩn Chi cố định (Tiền nhà/HĐ)'
-              : 'Đang gộp toàn bộ chi tiêu'}
+                ? 'Ẩn chi cố định & sự kiện'
+                : 'Ẩn chi cố định'
+              : 'Gộp toàn bộ chi tiêu'}
           </button>
 
           <button
@@ -204,7 +204,7 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
             className="inline-flex items-center gap-1 rounded-full bg-indigo-500/15 border border-indigo-500/35 px-3 py-1.5 text-xs font-bold text-tone-indigo shrink-0 cursor-pointer"
           >
             <PlayCircle size={14} weight="fill" />
-            Wrapped
+            Tổng kết
           </button>
         </div>
 
@@ -212,10 +212,10 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6">
             {(
               [
-                { id: 'all', label: 'Tất cả (6)' },
-                { id: 'burn', label: 'Đốt tiền & Ngân sách' },
-                { id: 'flow', label: 'Sankey & 6 Kỳ' },
-                { id: 'habit', label: 'Lịch & Khung giờ' },
+                { id: 'all', label: 'Tất cả' },
+                { id: 'burn', label: 'Ngân sách' },
+                { id: 'flow', label: 'Dòng tiền' },
+                { id: 'habit', label: 'Thói quen' },
               ] as const
             ).map((item) => (
               <button
@@ -238,7 +238,7 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
       </div>
 
       {(section === 'all' || section === 'burn') && (
-        <WidgetErrorBoundary name="Biểu đồ Đốt tiền Lũy kế">
+        <WidgetErrorBoundary name="Chi tiêu lũy kế">
           <CumulativeBurnChart
             data={burnData}
             monthlyBudget={settings.monthlyBudget}
@@ -249,7 +249,7 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
       )}
 
       {(section === 'all' || section === 'burn') && categorySlices.length > 0 && (
-        <WidgetErrorBoundary name="Donut & Ngân sách Danh mục">
+        <WidgetErrorBoundary name="Chi tiêu theo danh mục">
           <CategoryDonutCard
             slices={categorySlices}
             totalExpense={displayedTotalExpense}
@@ -261,7 +261,7 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
       )}
 
       {(section === 'all' || section === 'habit') && (
-        <WidgetErrorBoundary name="Lịch nhiệt Chi tiêu">
+        <WidgetErrorBoundary name="Lịch chi tiêu">
           <SpendingHeatmapCard
             leadingEmptyCells={heatmap.leadingEmptyCells}
             cells={heatmap.cells}
@@ -273,19 +273,19 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
       )}
 
       {(section === 'all' || section === 'flow') && (
-        <WidgetErrorBoundary name="Sơ đồ Dòng chảy Sankey">
+        <WidgetErrorBoundary name="Dòng tiền kỳ này">
           <SankeyCashflowCard graph={sankeyData} />
         </WidgetErrorBoundary>
       )}
 
       {(section === 'all' || section === 'flow') && (
-        <WidgetErrorBoundary name="Dòng tiền 6 Chu kỳ">
+        <WidgetErrorBoundary name="Thu chi 6 kỳ">
           <SixMonthCashflowChart data={sixCycleData} />
         </WidgetErrorBoundary>
       )}
 
       {(section === 'all' || section === 'habit') && (
-        <WidgetErrorBoundary name="Phân tích Hành vi & Khung giờ">
+        <WidgetErrorBoundary name="Thói quen chi tiêu">
           <BehavioralPatternCard
             weekdays={behavior.weekdays}
             peakDay={behavior.peakDay}

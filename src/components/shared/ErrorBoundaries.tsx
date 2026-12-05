@@ -129,13 +129,13 @@ export class RootErrorBoundary extends Component<
         <div className="w-full max-w-[360px] rounded-[24px] bg-zinc-900 border border-rose-500/40 p-5 space-y-4">
           <div className="space-y-1">
             <p className="text-xs font-extrabold uppercase tracking-wider text-rose-400">
-              Chế độ Cứu Hộ Khẩn Cấp (Bulkhead)
+              Khôi phục dữ liệu
             </p>
             <h1 className="text-lg font-extrabold">
               Ứng dụng gặp sự cố hiển thị
             </h1>
             <p className="text-xs text-zinc-400 leading-relaxed">
-              Dữ liệu sổ cái trong bộ nhớ thiết bị vẫn còn nguyên vẹn. Hãy xuất sao lưu khẩn cấp hoặc tải lại trang.
+              Dữ liệu thu chi trong máy vẫn còn nguyên vẹn. Bạn có thể xuất bản sao lưu hoặc tải lại trang.
             </p>
           </div>
 
@@ -149,14 +149,14 @@ export class RootErrorBoundary extends Component<
               onClick={this.handleEmergencyDump}
               className="w-full min-h-[44px] rounded-2xl bg-emerald-500 text-zinc-950 font-extrabold text-sm cursor-pointer"
             >
-              Xuất JSON khẩn cấp (Raw Dump)
+              Xuất bản sao lưu (.json)
             </button>
             <button
               type="button"
               onClick={() => void this.handleCopyEmergencyJson()}
               className="w-full min-h-[44px] rounded-2xl bg-zinc-800/90 text-emerald-300 font-bold text-xs border border-emerald-500/30 cursor-pointer"
             >
-              Sao chép JSON vào Clipboard
+              Sao chép dữ liệu sao lưu
             </button>
             <button
               type="button"

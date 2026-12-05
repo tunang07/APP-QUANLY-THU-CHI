@@ -33,7 +33,7 @@ export function SecuritySettingsSheet() {
     await updateDeviceConfig({ pinHash });
     setAppUnlocked(true);
     setNewPin('');
-    toast.success('Đã bật màn chắn PIN 4 số cục bộ trên thiết bị này!');
+    toast.success('Đã bật khóa PIN 4 số');
   };
 
   const handleRemovePin = async () => {
@@ -78,10 +78,10 @@ export function SecuritySettingsSheet() {
           <div className="flex items-center justify-between">
             <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-2">
               <ShieldCheck size={19} weight="duotone" className="text-tone-emerald" />
-              Màn chắn PIN &amp; Tự khóa nền
+              Khóa PIN &amp; Face ID
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Thiết lập mã PIN chắn nhìn trộm, thời gian tự khóa khi ẩn app và Face ID WebAuthn
+              Thiết lập mã PIN 4 số, thời gian tự khóa và Face ID
             </Drawer.Description>
             <button
               type="button"
@@ -98,9 +98,7 @@ export function SecuritySettingsSheet() {
               <div className="flex items-center gap-2">
                 <LockKey size={18} weight="duotone" className="text-tone-emerald" />
                 <span className="text-xs font-bold text-text-main">
-                  {deviceConfig.pinHash
-                    ? 'Đang bật PIN chắn nhìn trộm'
-                    : 'Chưa đặt PIN'}
+                  {deviceConfig.pinHash ? 'Đang bật khóa PIN' : 'Chưa đặt PIN'}
                 </span>
               </div>
               {deviceConfig.pinHash && (
@@ -180,7 +178,7 @@ export function SecuritySettingsSheet() {
             )}
 
             <p className="text-[11px] text-text-dim leading-relaxed">
-              Mã PIN &amp; cấu hình bảo mật được lưu riêng ở tầng thiết bị (không đi kèm file sao lưu `.json` nên khôi phục dữ liệu sẽ không làm thay đổi mã PIN máy này).
+              Mã PIN chỉ lưu trên thiết bị này và không nằm trong tệp sao lưu.
             </p>
           </Card>
 
@@ -193,12 +191,12 @@ export function SecuritySettingsSheet() {
               />
               <div>
                 <p className="text-xs font-bold text-text-main">
-                  Mở khóa nhanh Face ID (WebAuthn)
+                  Mở khóa bằng Face ID
                 </p>
                 <p className="text-[11px] text-text-sub">
                   {biometricSupported
-                    ? 'Xác thực Secure Enclave ngay trên iPhone 13'
-                    : 'Chỉ hoạt động trên HTTPS hoặc localhost'}
+                    ? 'Dùng sinh trắc học trên máy'
+                    : 'Yêu cầu kết nối HTTPS'}
                 </p>
               </div>
             </div>

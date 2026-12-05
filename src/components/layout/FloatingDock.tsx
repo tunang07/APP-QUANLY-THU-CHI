@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 
 const LEFT_TABS: Array<{ id: AppTabId; label: string; Icon: typeof House }> = [
   { id: 'overview', label: 'Tổng quan', Icon: House },
-  { id: 'ledger', label: 'Sổ GD', Icon: Receipt },
+  { id: 'ledger', label: 'Giao dịch', Icon: Receipt },
 ];
 
 const RIGHT_TABS: Array<{ id: AppTabId; label: string; Icon: typeof House }> = [
@@ -96,7 +96,7 @@ export function FloatingDock() {
               triggerLight();
               openQuickAdd();
             }}
-            aria-label="Ghi nhanh giao dịch"
+            aria-label="Thêm giao dịch"
             className="w-[52px] h-[52px] rounded-[20px] bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-400 text-zinc-950 flex items-center justify-center shadow-[0_8px_24px_rgba(16,185,129,0.5)] ring-2 ring-white/20 cursor-pointer"
           >
             <Plus size={26} weight="bold" />

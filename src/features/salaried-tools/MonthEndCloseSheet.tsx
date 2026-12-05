@@ -197,13 +197,11 @@ export function MonthEndCloseSheet() {
         })
       );
 
-      await addEntriesBatch(batch, `Hoàn tác đối soát ${batch.length} ví`);
+      await addEntriesBatch(batch, `Hoàn tác đối chiếu ${batch.length} ví`);
       await clearEphemeralDraft(tenant, DRAFT_KEY);
-      toast.success(
-        `Đã đối soát khớp 100% cho ${batch.length} ví! Hãy bấm xuất file sao lưu khóa sổ ngay bên dưới.`
-      );
+      toast.success(`Đã cập nhật số dư cho ${batch.length} ví`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Lỗi đối soát');
+      toast.error(err instanceof Error ? err.message : 'Lỗi cập nhật số dư');
     } finally {
       submittingRef.current = false;
       setSaving(false);
@@ -223,18 +221,18 @@ export function MonthEndCloseSheet() {
       a.remove();
       URL.revokeObjectURL(url);
       void updateSettings({ lastBackupAt: Date.now() });
-      toast.success('Đã tải file sao lưu khóa sổ (.json ký SHA-256)!');
+      toast.success('Đã tải tệp sao lưu cuối kỳ');
     };
 
     if (navigator.canShare?.({ files: [prebuiltBackupFile] })) {
       void navigator
         .share({
-          title: `VibeVí Khóa sổ ${currentCycle}`,
+          title: `Sao lưu VibeVí ${currentCycle}`,
           files: [prebuiltBackupFile],
         })
         .then(() => {
           void updateSettings({ lastBackupAt: Date.now() });
-          toast.success('Đã chia sẻ bản sao lưu khóa sổ lên iCloud/Files!');
+          toast.success('Đã lưu bản sao lưu cuối kỳ');
         })
         .catch((err: unknown) => {
           if (err instanceof Error && err.name === 'AbortError') return;
@@ -260,12 +258,10 @@ export function MonthEndCloseSheet() {
           <div className="px-4 pb-3 flex items-center justify-between border-b border-subtle-border">
             <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-2">
               <Scales size={19} weight="duotone" className="text-tone-indigo" />
-              {isInitialSetup
-                ? 'Khởi tạo Số dư Đầu kỳ'
-                : 'Đối soát & Khóa sổ 5 phút'}
+              {isInitialSetup ? 'Số dư ban đầu' : 'Đối chiếu số dư'}
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Nhập số dư thực tế đang hiện trên App VietinBank, Agribank, MoMo để đối soát nhanh và sao lưu khóa sổ
+              Nhập số dư thực tế các ví để cập nhật số liệu và sao lưu cuối kỳ
             </Drawer.Description>
             <button
               type="button"
@@ -280,8 +276,8 @@ export function MonthEndCloseSheet() {
           <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-3.5 pb-[calc(var(--safe-bottom)+16px)]">
             <p className="text-xs text-text-sub leading-relaxed">
               {isInitialSetup
-                ? 'Nhập số tiền đang có thực tế trên VietinBank, Agribank, Tiền mặt để kích hoạt sổ cái phản chiếu chuẩn xác 100%.'
-                : 'Mở App VietinBank iPay / Agribank Plus và gõ số dư thực tế từng ví — hệ thống tự lưu nháp khi bạn chuyển app và sinh bút toán cân bằng.'}
+                ? 'Nhập số tiền hiện có trên từng ví để bắt đầu theo dõi.'
+                : 'Nhập số dư thực tế đang có trên từng ví để tự động điều chỉnh chênh lệch.'}
             </p>
 
             <div className="space-y-2.5">
@@ -361,10 +357,10 @@ export function MonthEndCloseSheet() {
                   : `Cân bằng ${changedRows.length} ví lệch ngay`}
             </Button>
 
-            {/* Checklist Khóa sổ & Xuất Sao lưu 1 chạm */}
+            {/* Kiểm tra cuối kỳ & Sao lưu */}
             <Card className="p-3.5 bg-elevated-bg space-y-2.5">
               <p className="text-xs font-extrabold text-text-main">
-                Checklist Khóa sổ cuối kỳ ({currentCycle})
+                Kiểm tra cuối kỳ ({currentCycle})
               </p>
               <div className="space-y-1.5 text-[11px]">
                 <div className="flex items-center justify-between">
@@ -374,10 +370,10 @@ export function MonthEndCloseSheet() {
                       weight="fill"
                       className="text-tone-emerald"
                     />
-                    Bất biến Sổ cái Kép (Σ Postings)
+                    Cân đối số dư
                   </span>
                   <strong className="text-tone-emerald">
-                    {derived.accountingBalanceCheck === 0 ? '0đ ✓' : 'Lệch'}
+                    {derived.accountingBalanceCheck === 0 ? 'Khớp 100% ✓' : 'Lệch'}
                   </strong>
                 </div>
                 <div className="flex items-center justify-between">
@@ -395,7 +391,7 @@ export function MonthEndCloseSheet() {
                         className="text-tone-amber"
                       />
                     )}
-                    Hóa đơn cố định định kỳ
+                    Hóa đơn định kỳ
                   </span>
                   <strong
                     className={
@@ -418,7 +414,7 @@ export function MonthEndCloseSheet() {
                   onClick={handleQuickExportCloseBackup}
                 >
                   <DownloadSimple size={15} weight="bold" />
-                  Xuất nhanh sao lưu khóa sổ (.json SHA-256)
+                  Xuất tệp sao lưu cuối kỳ
                 </Button>
                 <Button
                   size="sm"
@@ -430,7 +426,7 @@ export function MonthEndCloseSheet() {
                   }}
                 >
                   <FloppyDisk size={15} weight="bold" />
-                  Sao lưu mã hóa (.enc.json) / Xuất Excel
+                  Sao lưu có mật khẩu / Xuất Excel
                 </Button>
               </div>
             </Card>

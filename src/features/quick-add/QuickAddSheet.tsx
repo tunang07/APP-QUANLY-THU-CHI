@@ -2,7 +2,6 @@ import {
   ArrowsLeftRight,
   CalendarBlank,
   Check,
-  Lightning,
   Plus,
   Scissors,
   X,
@@ -70,12 +69,11 @@ export function QuickAddSheet() {
           <div className="mx-auto mt-2.5 mb-1.5 h-1.5 w-11 shrink-0 rounded-full bg-zinc-400/40" />
 
           <div className="px-4 pb-2 flex items-center justify-between shrink-0">
-            <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-1.5">
-              <Lightning size={18} weight="fill" className="text-emerald-500" />
-              {f.editingEntry ? 'Sửa bút toán Sổ cái' : 'Ghi siêu tốc < 2 giây'}
+            <Drawer.Title className="text-base font-extrabold text-text-main">
+              {f.editingEntry ? 'Sửa giao dịch' : 'Thêm giao dịch'}
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Ghi nhận thu chi, hoàn tiền hoặc chuyển ví bằng bàn phím máy tính, mẫu 1 chạm hoặc bộ hiểu tiếng Việt
+              Thêm hoặc chỉnh sửa giao dịch thu chi, hoàn tiền hoặc chuyển ví
             </Drawer.Description>
             <button
               type="button"
@@ -99,7 +97,7 @@ export function QuickAddSheet() {
                     onClick={() => void f.handleQuickTemplateTap(tpl)}
                     className="px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] font-bold text-tone-emerald shrink-0 active:scale-95 transition cursor-pointer disabled:opacity-60"
                   >
-                    ⚡ {tpl.label}
+                    {tpl.label}
                   </button>
                 ))}
               </div>
@@ -159,20 +157,8 @@ export function QuickAddSheet() {
             >
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold text-text-dim truncate">
-                  {f.exprField.value
-                    ? `Biểu thức: ${f.exprField.value}`
-                    : 'Chạm phím số bên dưới'}
+                  {f.exprField.value ? f.exprField.value : 'Nhập số tiền'}
                 </p>
-                {f.calcResult.isAutoThousand && (
-                  <p className="text-[11px] text-tone-emerald font-semibold">
-                    Tự nhân .000đ chuẩn tiền Việt
-                  </p>
-                )}
-                {f.isPristineLoaded && (
-                  <p className="text-[11px] text-tone-indigo font-semibold">
-                    Đang sửa giá trị gốc (không tự nhân)
-                  </p>
-                )}
               </div>
 
               <span
@@ -216,7 +202,7 @@ export function QuickAddSheet() {
             {f.kindField.value === 'transfer' ? (
               <div className="rounded-2xl bg-elevated-bg border border-subtle-border p-3 space-y-2">
                 <p className="text-xs font-bold text-text-sub">
-                  Chuyển tiền nội bộ (Tổng tài sản ròng đổi = 0đ)
+                  Chuyển giữa hai ví
                 </p>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
                   <select
@@ -286,9 +272,7 @@ export function QuickAddSheet() {
                       )}
                     >
                       <Scissors size={13} weight="bold" />
-                      {f.splitMode
-                        ? 'Đang tách nhiều danh mục'
-                        : 'Tách nhiều danh mục (Siêu thị...)'}
+                      {f.splitMode ? 'Đang tách danh mục' : 'Tách danh mục'}
                     </button>
 
                     {f.splitMode && (
@@ -359,10 +343,10 @@ export function QuickAddSheet() {
                   </div>
                 )}
 
-                {/* Hành vi dòng tiền */}
+                {/* Phân loại */}
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-text-sub">
-                    Hành vi:
+                    Nhóm chi:
                   </span>
                   <div className="flex gap-1.5">
                     {(
@@ -473,16 +457,16 @@ export function QuickAddSheet() {
               <select
                 value={f.budgetCycle}
                 onChange={(e) => f.setBudgetCycle(e.target.value)}
-                title="Kỳ ngân sách hạch toán (Accrual basis)"
+                title="Kỳ chi tiêu"
                 className="min-h-[32px] rounded-lg bg-elevated-bg border border-subtle-border px-2 text-xs font-bold text-text-sub"
               >
                 {cycleOptions.map((c) => (
                   <option key={c} value={c}>
                     {c === currentCycleDefault
-                      ? `Tính vào kỳ ${c}`
+                      ? `Kỳ ${c}`
                       : c === prevCycleOption
-                        ? `Hạch toán kỳ trước (${c})`
-                        : `Kỳ gốc (${c})`}
+                        ? `Kỳ trước (${c})`
+                        : `Kỳ ${c}`}
                   </option>
                 ))}
               </select>
@@ -497,7 +481,7 @@ export function QuickAddSheet() {
                 onClick={() => f.setShowNumpad(true)}
                 className="w-full py-2 rounded-xl bg-elevated-bg border border-subtle-border text-xs font-bold text-tone-emerald cursor-pointer"
               >
-                Hiện bàn phím máy tính (+ - × ÷)
+                Hiện bàn phím số
               </button>
             )}
 
@@ -508,7 +492,7 @@ export function QuickAddSheet() {
               onClick={() => void f.handleSave()}
             >
               <Check size={18} weight="bold" />
-              {f.editingEntry ? 'Lưu bút toán' : 'Ghi vào Sổ cái'} (
+              {f.editingEntry ? 'Lưu thay đổi' : 'Lưu giao dịch'} (
               {f.formatMoney(f.calcResult.vndAmount, { compact: true })})
             </Button>
           </div>

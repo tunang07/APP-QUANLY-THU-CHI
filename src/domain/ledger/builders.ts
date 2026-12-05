@@ -12,7 +12,7 @@ import { uuidv7 } from './uuidv7';
 function mkPosting(accountId: string, amount: number): Posting {
   const rounded = Math.round(amount);
   if (!Number.isSafeInteger(rounded) || rounded === 0) {
-    throw new Error(`Số tiền posting không hợp lệ (${amount})`);
+    throw new Error(`Số tiền giao dịch không hợp lệ (${amount})`);
   }
   return {
     id: uuidv7(),

@@ -319,7 +319,7 @@ export function serializeLedgerBackupSync(
   };
 
   const json = JSON.stringify(doc, null, 2);
-  const filename = `VibeVi-Ledger-v3-${format(now, 'yyyy-MM-dd-HHmm')}.json`;
+  const filename = `VibeVi-SaoLuu-${format(now, 'yyyy-MM-dd-HHmm')}.json`;
   const file = new File([json], filename, { type: 'application/json' });
   return { filename, json, payloadRaw, checksumSha256: resolvedChecksum, file };
 }
@@ -345,7 +345,7 @@ export async function prepareVerifiedBackupFile(
   };
 
   const json = JSON.stringify(doc, null, 2);
-  const filename = `VibeVi-Ledger-v3-${format(now, 'yyyy-MM-dd-HHmm')}.json`;
+  const filename = `VibeVi-SaoLuu-${format(now, 'yyyy-MM-dd-HHmm')}.json`;
 
   if (passphrase && passphrase.trim().length >= 4) {
     const encrypted = await encryptWithPassphrase(json, passphrase.trim());
@@ -388,13 +388,13 @@ export function buildCsvFileSync(
   const headers = [
     'Ngày',
     'Giờ',
-    'Kỳ ngân sách',
-    'Loại (Kind)',
-    'Hành vi (Behavior)',
-    'Số tiền ròng (VND)',
-    'Tài khoản / Bút toán',
+    'Kỳ chi tiêu',
+    'Loại',
+    'Nhóm',
+    'Số tiền (VND)',
+    'Chi tiết tài khoản',
     'Ghi chú',
-    'Tags',
+    'Thẻ',
   ];
 
   const activeEntries = entries
@@ -442,7 +442,7 @@ export function buildCsvFileSync(
   });
 
   const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
-  const filename = `VibeVi-SoCai-${format(new Date(), 'yyyy-MM-dd')}.csv`;
+  const filename = `VibeVi-GiaoDich-${format(new Date(), 'yyyy-MM-dd')}.csv`;
   return new File([csvContent], filename, { type: 'text/csv;charset=utf-8' });
 }
 

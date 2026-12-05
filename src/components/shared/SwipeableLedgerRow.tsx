@@ -103,7 +103,7 @@ export function SwipeableLedgerRow({
                   (entry.kind === 'income' && entry.postings.length > 2)
                 ? 'Phân bổ lương'
                 : entry.kind === 'transfer' && isEnvelopeMove
-                  ? 'Hũ phong bì'
+                  ? 'Tiết kiệm'
                   : entry.metadata?.isSplitExpense ||
                       (entry.kind === 'expense' && entry.postings.length > 2)
                     ? `Tách ${entry.postings.length - 1} mục`
@@ -194,7 +194,7 @@ export function SwipeableLedgerRow({
             <p className="text-sm font-semibold text-text-main truncate">
               <SafeNoteText
                 text={entry.note}
-                fallback={category?.name || 'Giao dịch sổ cái'}
+                fallback={category?.name || 'Giao dịch'}
               />
             </p>
             <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">

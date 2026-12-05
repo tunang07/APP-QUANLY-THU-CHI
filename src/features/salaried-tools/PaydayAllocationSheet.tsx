@@ -370,7 +370,7 @@ export function PaydayAllocationSheet() {
           ...entry,
           createdAt: editingPaydayEntry.createdAt,
         });
-        toast.success('Đã cập nhật bút toán Phân bổ Lương!');
+        toast.success('Đã cập nhật khoản phân bổ lương');
       } else {
         await addEntry(entry, 'Hoàn tác phân bổ lương');
         await clearEphemeralDraft(tenant, DRAFT_KEY);
@@ -386,7 +386,7 @@ export function PaydayAllocationSheet() {
         }
         confetti({ particleCount: 75, spread: 70, origin: { y: 0.7 } });
         toast.success(
-          `🎉 Đã ghi lương & phân bổ vào ${entry.postings.length - 1} đích trong 1 bút toán cân bằng!`
+          `Đã lưu lương và chia vào ${entry.postings.length - 1} tài khoản`
         );
       }
 
@@ -428,9 +428,7 @@ export function PaydayAllocationSheet() {
           <div className="px-4 pb-3 flex items-center justify-between border-b border-subtle-border">
             <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-2">
               <Briefcase size={19} weight="duotone" className="text-tone-emerald" />
-              {editingPaydayEntry
-                ? 'Sửa Phân bổ Lương'
-                : 'Phân bổ Lương 1 chạm'}
+              {editingPaydayEntry ? 'Sửa phân bổ lương' : 'Phân bổ lương'}
             </Drawer.Title>
             <Drawer.Description className="sr-only">
               Nhận lương vào VietinBank hoặc Agribank và tự chia theo khuôn mẫu cố định hoặc tỷ lệ phần trăm vào các Hũ tiết kiệm, ví phụ
@@ -696,21 +694,16 @@ export function PaydayAllocationSheet() {
               })}
             </div>
 
-            {/* Phần giữ lại ở tài khoản nhận lương chính (Remainder Allocation) */}
+            {/* Phần giữ lại ở tài khoản chính */}
             <Card className="p-3.5 bg-emerald-500/10 border-emerald-500/30 flex items-center justify-between gap-2">
-              <div className="text-xs">
-                <p className="font-bold text-text-main flex items-center gap-1.5">
-                  <CheckCircle
-                    size={15}
-                    weight="fill"
-                    className="text-tone-emerald"
-                  />
-                  Giữ lại trên {primaryWalletName}
-                </p>
-                <p className="text-[11px] text-text-sub">
-                  Bao gồm phần dư làm tròn — cân bằng 100%
-                </p>
-              </div>
+              <p className="text-xs font-bold text-text-main flex items-center gap-1.5">
+                <CheckCircle
+                  size={15}
+                  weight="fill"
+                  className="text-tone-emerald"
+                />
+                Còn lại trên {primaryWalletName}
+              </p>
               <MoneyDisplay
                 amount={retainedInPrimary}
                 className={
@@ -754,9 +747,7 @@ export function PaydayAllocationSheet() {
               disabled={saving || salaryAmount <= 0 || retainedInPrimary < 0}
               onClick={() => void handleCommitPayday()}
             >
-              {editingPaydayEntry
-                ? 'Cập nhật Bút toán Phân bổ Lương'
-                : 'Xác nhận Nhận & Phân bổ Lương'}
+              {editingPaydayEntry ? 'Lưu thay đổi' : 'Lưu phân bổ lương'}
             </Button>
           </div>
         </Drawer.Content>

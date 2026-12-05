@@ -81,7 +81,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
       return {
         badge: '🛍️ Tay Săn Deal Tinh Anh',
         tagline:
-          'Nhịp mua sắm linh hoạt sôi động — nhớ kiểm tra What-If trước khi chốt đơn lớn nhé!',
+          'Nhịp mua sắm linh hoạt sôi động — nhớ ước tính ngân sách trước khi mua món lớn nhé!',
       };
     }
     if (zeroSpendDays >= 5) {
@@ -122,7 +122,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
     ctx.fillStyle = '#34D399';
     ctx.font = 'bold 24px "Be Vietnam Pro", sans-serif';
     ctx.fillText(
-      `VIBEVÍ WRAPPED • ${cycleWindow.label.toUpperCase()}`,
+      `VIBEVÍ TỔNG KẾT • ${cycleWindow.label.toUpperCase()}`,
       76,
       110,
       628
@@ -185,7 +185,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
     ctx.fillStyle = '#71717A';
     ctx.font = '500 19px "Be Vietnam Pro", sans-serif';
     ctx.fillText(
-      'VibeVí Double-Entry Shadow Ledger • iPhone 13 PWA',
+      'VibeVí • Quản lý thu chi cá nhân',
       76,
       1035,
       628
@@ -196,7 +196,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
       canvas.height = 0;
       if (!cancelled && blob) {
         setReadyPngFile(
-          new File([blob], `VibeVi-Wrapped-${cycleWindow.cycleKey}.png`, {
+          new File([blob], `VibeVi-TongKet-${cycleWindow.cycleKey}.png`, {
             type: 'image/png',
           })
         );
@@ -227,12 +227,12 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
     }
     void shareOrDownloadFileSafe(
       readyPngFile,
-      `VibeVí Wrapped ${cycleWindow.label}`
+      `Tổng kết ${cycleWindow.label}`
     ).then((mode) => {
       toast.success(
         mode === 'shared'
-          ? 'Đã mở Share Sheet iOS để lưu vào Ảnh / gửi Story!'
-          : 'Đã tải thẻ ảnh Finance Wrapped (.PNG)!'
+          ? 'Đã mở menu chia sẻ để lưu vào Ảnh'
+          : 'Đã tải ảnh tổng kết (.PNG)'
       );
     });
   };
@@ -268,7 +268,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase text-emerald-400">
               <Sparkle size={14} weight="fill" />
-              Wrapped • {cycleWindow.label}
+              Tổng kết • {cycleWindow.label}
             </span>
             <button
               type="button"
@@ -352,7 +352,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
                               #{idx + 1} {c.name}
                             </p>
                             <p className="text-xs text-zinc-300">
-                              Chiếm {c.sharePct.toFixed(0)}% chi linh hoạt ({c.txCount} bút toán)
+                              Chiếm {c.sharePct.toFixed(0)}% chi linh hoạt ({c.txCount} giao dịch)
                             </p>
                           </div>
                         </div>

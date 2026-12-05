@@ -97,7 +97,7 @@ export function DatabaseProvider({ children }: DatabaseProviderProps) {
           💸
         </div>
         <p className="text-xs font-semibold tracking-wide">
-          Đang nạp Sổ cái Kép vào bộ nhớ...
+          Đang tải dữ liệu...
         </p>
       </div>
     );

@@ -91,7 +91,7 @@ export function NlpSmartBar({
         <button
           type="button"
           onClick={onPasteSmart}
-          title="Dán biến động số dư VietinBank/Agribank hoặc lệnh [VIBEVÍ] từ Shortcut"
+          title="Dán tin nhắn ngân hàng hoặc nội dung đã chép"
           className="min-h-[44px] px-3 rounded-2xl bg-elevated-bg border border-subtle-border text-text-main flex items-center gap-1 text-xs font-bold shrink-0 cursor-pointer"
         >
           <ClipboardText
@@ -108,10 +108,10 @@ export function NlpSmartBar({
           <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[11px] font-bold text-tone-emerald">
             <Sparkle size={11} weight="fill" />
             {preview.bankSmsLabel
-              ? `SMS ${preview.bankSmsLabel}`
+              ? preview.bankSmsLabel
               : preview.matchedByMemory
-                ? 'Nhớ thói quen'
-                : 'NLP tiếng Việt'}
+                ? 'Gợi ý quen thuộc'
+                : 'Nhập nhanh'}
           </span>
           {preview.amount && (
             <span className="rounded-lg bg-elevated-bg border border-subtle-border px-2 py-0.5 text-[11px] font-bold tabular-money text-text-main">

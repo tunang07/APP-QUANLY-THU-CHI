@@ -137,15 +137,8 @@ export function SankeyCashflowCard({ graph }: SankeyCashflowCardProps) {
 
   return (
     <Card className="p-4 space-y-3" data-testid="sankey-card">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-bold text-text-main">
-            Dòng chảy tiền tệ (Sankey Cashflow)
-          </h2>
-          <p className="text-[11px] text-text-dim">
-            Top 6 nhánh chi lớn nhất • Cân bằng 2 vế Thu → Tổng quỹ → Chi &amp; Tích lũy
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-bold text-text-main">Dòng tiền kỳ này</h2>
         {groupedRest.length > 0 && (
           <button
             type="button"

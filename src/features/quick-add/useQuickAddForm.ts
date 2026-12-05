@@ -469,21 +469,19 @@ export function useQuickAddForm() {
       if (signed) {
         setFromPaste(false);
         setNlpText(signed);
-        toast.success('Đã nhận lệnh có chữ ký [VIBEVÍ] từ iOS Shortcut!');
+        toast.success('Đã nhận nội dung từ Phím tắt iPhone');
         return;
       }
       const bankParsed = parseVietnameseBankNotification(clip, accounts);
       setFromPaste(true);
       setNlpText(clip);
       if (bankParsed) {
-        toast.success(`Đã bóc tách biến động số dư ${bankParsed.bankLabel}!`);
+        toast.success(`Đã nhận thông tin từ ${bankParsed.bankLabel}`);
       } else {
-        toast.info('Đã dán văn bản vào bộ phân tích tiếng Việt');
+        toast.info('Đã dán nội dung vào ô nhập nhanh');
       }
     } catch {
-      toast.error(
-        'Trình duyệt chặn đọc Clipboard — hãy dán trực tiếp vào ô gõ nhanh ở trên'
-      );
+      toast.error('Trình duyệt chưa cấp quyền đọc bộ nhớ tạm — hãy dán trực tiếp vào ô trên');
     }
   };
 
@@ -524,7 +522,7 @@ export function useQuickAddForm() {
         usageCount: tpl.usageCount + 1,
         lastUsedAt: nowTs,
       });
-      toast.success(`⚡ Đã ghi 1 chạm: ${tpl.label} (${formatMoney(tpl.amount)})`);
+      toast.success(`Đã lưu: ${tpl.label} (${formatMoney(tpl.amount)})`);
       closeQuickAdd();
     } finally {
       submittingRef.current = false;
@@ -690,7 +688,7 @@ export function useQuickAddForm() {
           },
         });
         triggerSuccess();
-        toast.success('Đã cập nhật bút toán Sổ cái Kép');
+        toast.success('Đã cập nhật giao dịch');
       } else {
         await addEntry(entry);
         await clearEphemeralDraft(tenant, DRAFT_KEY);
@@ -700,16 +698,16 @@ export function useQuickAddForm() {
           income: 'thu',
           refund: 'hoàn tiền',
           transfer: 'chuyển ví',
-          debt_issue: 'sổ nợ',
+          debt_issue: 'khoản nợ',
           debt_settle: 'tất toán nợ',
-          adjustment: 'đối soát',
+          adjustment: 'cập nhật số dư',
         };
-        toast.success(`Đã ghi ${labelMap[kind]} ${formatMoney(finalAmount)}`);
+        toast.success(`Đã lưu ${labelMap[kind]} ${formatMoney(finalAmount)}`);
       }
       closeQuickAdd();
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : 'Không thể lưu bút toán Sổ cái'
+        err instanceof Error ? err.message : 'Không thể lưu giao dịch'
       );
     } finally {
       submittingRef.current = false;

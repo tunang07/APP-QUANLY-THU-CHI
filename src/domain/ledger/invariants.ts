@@ -31,7 +31,7 @@ export class LedgerKindMutationError extends Error {
   constructor(prevKind: EntryKind, nextKind: EntryKind, detail?: string) {
     super(
       detail ??
-        `Không được phép đổi loại bút toán vượt ranh giới kế toán (${prevKind} → ${nextKind}). Hãy xóa mềm và tạo mới trong đúng phân hệ.`
+        `Không thể đổi trực tiếp loại giao dịch (${prevKind} → ${nextKind}). Hãy xóa và tạo mới ở đúng mục.`
     );
     this.name = 'LedgerKindMutationError';
     this.prevKind = prevKind;
@@ -94,7 +94,7 @@ export function assertValidLedgerMutation(
     throw new LedgerKindMutationError(
       prevEntry.kind,
       nextEntry.kind,
-      'Không được phép biến đổi bút toán Phân bổ Lương đa ví/hũ sang loại giao dịch khác.'
+      'Không thể đổi giao dịch phân bổ lương sang loại giao dịch khác.'
     );
   }
 
@@ -102,7 +102,7 @@ export function assertValidLedgerMutation(
     throw new LedgerKindMutationError(
       prevEntry.kind,
       nextEntry.kind,
-      'Không được phép biến đổi bút toán Tất toán Thẻ tín dụng sang loại khác.'
+      'Không thể đổi giao dịch thanh toán thẻ tín dụng sang loại khác.'
     );
   }
 
@@ -112,7 +112,7 @@ export function assertValidLedgerMutation(
     throw new LedgerKindMutationError(
       prevEntry.kind,
       nextEntry.kind,
-      'Không được phép biến đổi bút toán Nạp/Rút Hũ tích lũy thành chuyển khoản giữa 2 ví thường.'
+      'Không thể đổi giao dịch nạp/rút quỹ tiết kiệm thành chuyển ví thông thường.'
     );
   }
 }
@@ -129,10 +129,10 @@ export function assertLedgerEntryInvariant(
   accountMap?: ReadonlyMap<string, LedgerAccount>
 ): void {
   if (!entry.id) {
-    throw new Error('LedgerEntry thiếu ID');
+    throw new Error('Giao dịch thiếu mã định danh');
   }
   if (!Array.isArray(entry.postings) || entry.postings.length < 2) {
-    throw new Error(`LedgerEntry ${entry.id} phải có ít nhất 2 postings`);
+    throw new Error(`Giao dịch ${entry.id} cần tối thiểu 2 dòng đối ứng`);
   }
 
   let sum = 0;
@@ -140,17 +140,13 @@ export function assertLedgerEntryInvariant(
 
   for (const p of entry.postings) {
     if (!p.accountId) {
-      throw new Error(`Posting trong ${entry.id} thiếu accountId`);
+      throw new Error(`Thiếu tài khoản trong giao dịch ${entry.id}`);
     }
     if (!Number.isSafeInteger(p.amount)) {
-      throw new Error(
-        `Posting ${p.id} chứa số không nguyên (${p.amount}) — vi phạm bất biến VND Integer`
-      );
+      throw new Error(`Số tiền phải là số nguyên VND (${p.amount})`);
     }
     if (p.amount === 0) {
-      throw new Error(
-        `Posting ${p.id} có giá trị 0đ — mọi dòng hạch toán Sổ cái Kép phải khác 0`
-      );
+      throw new Error('Số tiền trong giao dịch phải khác 0đ');
     }
     distinctAccounts.add(p.accountId);
     sum += p.amount;
@@ -158,13 +154,13 @@ export function assertLedgerEntryInvariant(
 
   if (distinctAccounts.size < 2) {
     throw new Error(
-      `Giao dịch ${entry.id} chỉ có 1 tài khoản duy nhất (không được tự chuyển cùng một ví)`
+      `Giao dịch ${entry.id} chỉ có 1 tài khoản duy nhất (không thể chuyển sang cùng một ví)`
     );
   }
 
   if (sum !== 0) {
     throw new Error(
-      `Vi phạm bất biến Sổ cái Kép ở giao dịch ${entry.id}: tổng postings = ${sum} (bắt buộc = 0)`
+      `Giao dịch ${entry.id} chưa cân đối dòng tiền (chênh lệch ${sum}đ)`
     );
   }
 
@@ -175,18 +171,18 @@ export function assertLedgerEntryInvariant(
     !entry.behavior
   ) {
     throw new Error(
-      `Giao dịch ${entry.id} loại ${entry.kind} bắt buộc phải có trường behavior`
+      `Giao dịch ${entry.id} loại ${entry.kind} cần có phân nhóm chi tiêu`
     );
   }
 
-  // Kiểm tra tương thích khóa ngoại & loại tài khoản kế toán (kind <-> AccountType)
+  // Kiểm tra tương thích khóa ngoại & loại tài khoản
   if (accountMap) {
     const types: AccountType[] = [];
     for (const p of entry.postings) {
       const acc = accountMap.get(p.accountId);
       if (!acc) {
         throw new Error(
-          `Giao dịch ${entry.id} tham chiếu tới tài khoản không tồn tại: ${p.accountId}`
+          `Giao dịch ${entry.id} tham chiếu tài khoản không tồn tại: ${p.accountId}`
         );
       }
       types.push(acc.type);
@@ -194,21 +190,21 @@ export function assertLedgerEntryInvariant(
 
     if (entry.kind === 'expense') {
       if (!types.includes('expense')) {
-        throw new Error(`Bút toán chi tiêu ${entry.id} thiếu tài khoản danh mục chi (expense)`);
+        throw new Error(`Giao dịch chi tiêu ${entry.id} thiếu danh mục chi`);
       }
       if (types.includes('income')) {
-        throw new Error(`Bút toán chi tiêu ${entry.id} không được chứa tài khoản thu nhập (income)`);
+        throw new Error(`Giao dịch chi tiêu ${entry.id} không thể chứa danh mục thu`);
       }
     } else if (entry.kind === 'income') {
       if (!types.includes('income')) {
-        throw new Error(`Bút toán thu nhập ${entry.id} thiếu tài khoản danh mục thu (income)`);
+        throw new Error(`Giao dịch thu nhập ${entry.id} thiếu danh mục thu`);
       }
       if (types.includes('expense')) {
-        throw new Error(`Bút toán thu nhập ${entry.id} không được chứa tài khoản chi tiêu (expense)`);
+        throw new Error(`Giao dịch thu nhập ${entry.id} không thể chứa danh mục chi`);
       }
     } else if (entry.kind === 'refund') {
       if (!types.includes('expense')) {
-        throw new Error(`Bút toán hoàn tiền ${entry.id} phải ghi giảm trên một danh mục chi (expense)`);
+        throw new Error(`Giao dịch hoàn tiền ${entry.id} cần gắn với một danh mục chi`);
       }
     } else if (entry.kind === 'transfer') {
       const invalidTransferType = types.some(
@@ -216,7 +212,7 @@ export function assertLedgerEntryInvariant(
       );
       if (invalidTransferType) {
         throw new Error(
-          `Bút toán chuyển khoản ${entry.id} chỉ được phép dịch chuyển giữa Ví và Hũ tích lũy`
+          `Giao dịch chuyển tiền ${entry.id} chỉ thực hiện giữa Ví và Quỹ tiết kiệm`
         );
       }
     }

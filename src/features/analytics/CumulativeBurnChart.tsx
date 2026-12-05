@@ -74,7 +74,7 @@ export function CumulativeBurnChart({
           <div className="flex items-center gap-1.5 text-xs font-bold text-text-sub">
             <Flame size={15} weight="fill" className="text-tone-rose" />
             <span>
-              Đốt tiền lũy kế {excludeFixed ? '(Linh hoạt)' : '(Toàn bộ)'} •{' '}
+              Chi tiêu lũy kế {excludeFixed ? '(Linh hoạt)' : ''} •{' '}
               {active?.label ?? ''}
             </span>
           </div>
@@ -89,7 +89,7 @@ export function CumulativeBurnChart({
           </p>
           {stableBudgetCeiling > 0 && (
             <p className="text-[11px] text-text-dim tabular-money">
-              {excludeFixed ? 'Trần linh hoạt dự kiến: ' : 'Ngân sách kỳ: '}
+              Hạn mức:{' '}
               <MoneyDisplay
                 amount={stableBudgetCeiling}
                 compact
@@ -244,22 +244,19 @@ export function CumulativeBurnChart({
         </ResponsiveContainer>
       </div>
 
-      <div className="flex items-center justify-between flex-wrap gap-2 text-[11px] text-text-dim pt-1 border-t border-subtle-border">
-        <div className="flex items-center gap-3 flex-wrap">
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-1 rounded-full bg-emerald-500" />
-            Kỳ này
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-0.5 border-t border-dashed border-amber-500" />
-            Nhịp lý tưởng
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-0.5 border-t border-dashed border-rose-500" />
-            Trần
-          </span>
-        </div>
-        <span>Trượt ngang để soi ngày</span>
+      <div className="flex items-center gap-3 flex-wrap text-[11px] text-text-dim pt-1 border-t border-subtle-border">
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2.5 h-1 rounded-full bg-emerald-500" />
+          Kỳ này
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2.5 h-0.5 border-t border-dashed border-amber-500" />
+          Nhịp đều
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="w-2.5 h-0.5 border-t border-dashed border-rose-500" />
+          Hạn mức
+        </span>
       </div>
     </Card>
   );

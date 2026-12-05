@@ -54,14 +54,7 @@ export function SpendingHeatmapCard({
   return (
     <Card className="p-4 space-y-3.5">
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-bold text-text-main">
-            Lịch nhiệt chi tiêu {excludeFixed ? '(Đã ẩn cố định)' : ''}
-          </h2>
-          <p className="text-[11px] text-text-dim">
-            Chỉ đếm Ngày 0đ từ ngày bắt đầu ghi sổ thực tế
-          </p>
-        </div>
+        <h2 className="text-sm font-bold text-text-main">Lịch chi tiêu</h2>
 
         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/35 px-2.5 py-1 text-[11px] font-extrabold text-tone-amber shrink-0">
           <Sparkle size={11} weight="fill" />

@@ -38,7 +38,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
   const portalContainer = usePortalContainer();
   const { aiSheetOpen, setAiSheetOpen, openQuickAdd } = useUIStore();
   const updateDeviceConfig = useLedgerStore((s) => s.updateDeviceConfig);
-  const { privacyMode } = useMoney();
+  const { formatMoney, privacyMode } = useMoney();
 
   const { deviceConfig, accounts, allActiveEntries, derived, cycleWindow } = vm;
 
@@ -57,9 +57,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
   const handleSaveKey = async () => {
     await updateDeviceConfig({ geminiApiKey: apiKeyDraft.trim() || undefined });
     toast.success(
-      apiKeyDraft.trim()
-        ? 'Đã lưu Gemini API Key cục bộ trên thiết bị này!'
-        : 'Đã gỡ bỏ API Key'
+      apiKeyDraft.trim() ? 'Đã lưu khóa API trên thiết bị' : 'Đã xóa khóa API'
     );
   };
 
@@ -70,13 +68,11 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
     e.target.value = '';
     if (!file) return;
     if (!cloudOptIn) {
-      toast.error(
-        'Vui lòng bật công tắc "Cho phép gửi dữ liệu ẩn danh lên Gemini Cloud" ở dưới trước khi quét ảnh.'
-      );
+      toast.error('Hãy bật "Cho phép kết nối Gemini" ở dưới trước khi quét ảnh.');
       return;
     }
     if (!activeKey) {
-      toast.error('Dán Google AI Studio Free Key ở dưới trước khi quét');
+      toast.error('Nhập khóa API Gemini ở dưới trước khi quét');
       return;
     }
 
@@ -95,7 +91,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
         categoryAccountId: scanned.categoryAccountId,
         note: scanned.note,
       });
-      toast.success('AI đã bóc tách hóa đơn & điền sẵn vào phiếu!');
+      toast.success('Đã đọc xong hóa đơn và điền vào biểu mẫu');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Lỗi quét hóa đơn');
     } finally {
@@ -107,13 +103,10 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
     const q = (customQ ?? question).trim();
     if (!q) return;
     if (privacyMode) {
-      toast.error(
-        'Đang bật Privacy Mode — hãy tắt ẩn số tiền để xem câu trả lời chi tiết'
-      );
+      toast.error('Đang ẩn số tiền — hãy tắt ẩn số để xem chi tiết');
       return;
     }
 
-    // BƯỚC 1: Chạy truy vấn kế toán kép 100% cục bộ bằng TypeScript (0% gửi ghi chú thô!)
     const factSheet = executeLocalFinanceQuery({
       question: q,
       cycleKey: cycleWindow.cycleKey,
@@ -122,15 +115,41 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
       derived,
     });
 
-    // Chế độ Offline-First: nếu chưa bật Opt-in Cloud hoặc chưa gắn Key -> hiển thị kết quả cục bộ tức thì!
     if (!cloudOptIn || !activeKey) {
-      setAnswerText(
-        `[Tính toán 100% cục bộ — Không gửi mạng]\nÝ định: ${factSheet.intent} (${factSheet.cycleKey})\n${JSON.stringify(
-          factSheet.facts,
-          null,
-          2
-        )}`
-      );
+      const f = factSheet.facts;
+      const lines: string[] = [`Tổng hợp kỳ ${factSheet.cycleKey}:`];
+      if (factSheet.intent === 'net_worth_breakdown') {
+        lines.push(`• Tổng tài sản: ${formatMoney(Number(f.netWorthVND ?? 0))}`);
+        lines.push(`• Các ví: ${formatMoney(Number(f.liquidWalletsVND ?? 0))}`);
+        lines.push(`• Quỹ tiết kiệm: ${formatMoney(Number(f.savingsEnvelopesVND ?? 0))}`);
+        lines.push(`• Phải thu: ${formatMoney(Number(f.friendsOweMeVND ?? 0))}`);
+        lines.push(`• Phải trả: ${formatMoney(Number(f.iOweFriendsVND ?? 0))}`);
+      } else if (factSheet.intent === 'category_compare') {
+        lines.push(`• Danh mục: ${String(f.categoryName ?? '')}`);
+        lines.push(`• Kỳ này: ${formatMoney(Number(f.thisCycleVND ?? 0))} (${Number(f.transactionCount ?? 0)} giao dịch)`);
+        lines.push(`• Kỳ trước: ${formatMoney(Number(f.prevCycleVND ?? 0))}`);
+        if (f.changePct !== null && f.changePct !== undefined) {
+          const pct = Number(f.changePct);
+          lines.push(`• Thay đổi: ${pct > 0 ? '+' : ''}${pct}%`);
+        }
+      } else if (factSheet.intent === 'top_discretionary') {
+        lines.push(`• Chi linh hoạt: ${formatMoney(Number(f.totalDiscretionaryVND ?? 0))}`);
+        lines.push(`• Chi cố định: ${formatMoney(Number(f.totalFixedVND ?? 0))}`);
+        const tops = (f.topCategories as Array<{ name: string; amountVND: number; sharePct: number }>) ?? [];
+        for (const item of tops) {
+          lines.push(`  - ${item.name}: ${formatMoney(item.amountVND)} (${item.sharePct}%)`);
+        }
+      } else {
+        const cur = f.thisCycle as {
+          totalIncome?: number;
+          totalExpense?: number;
+          savingsRate?: number;
+        };
+        lines.push(`• Tổng thu: ${formatMoney(cur?.totalIncome ?? 0)}`);
+        lines.push(`• Tổng chi: ${formatMoney(cur?.totalExpense ?? 0)}`);
+        lines.push(`• Tỉ lệ tiết kiệm: ${cur?.savingsRate ?? 0}%`);
+      }
+      setAnswerText(lines.join('\n'));
       return;
     }
 
@@ -143,7 +162,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
       });
       setAnswerText(reply);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Lỗi gọi Gemini AI');
+      toast.error(err instanceof Error ? err.message : 'Không thể kết nối Gemini');
     } finally {
       setLoadingAnswer(false);
     }
@@ -163,10 +182,10 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
           <div className="px-4 pb-3 flex items-center justify-between border-b border-subtle-border">
             <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-2">
               <Sparkle size={19} weight="fill" className="text-tone-indigo" />
-              Trợ lý AI Text-to-Query (BYOK)
+              Quét hóa đơn &amp; Hỏi đáp
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Quét hóa đơn và hỏi đáp tài chính an toàn theo kiến trúc Text-to-Query cục bộ có xác nhận Opt-In
+              Chụp ảnh hóa đơn để điền nhanh hoặc tra cứu tổng hợp thu chi kỳ này
             </Drawer.Description>
             <button
               type="button"
@@ -196,7 +215,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
               >
                 <Camera size={22} weight="duotone" />
                 <span className="text-xs font-extrabold">
-                  {loadingReceipt ? 'Đang đọc bill...' : 'Quét Hóa Đơn'}
+                  {loadingReceipt ? 'Đang đọc ảnh...' : 'Quét hóa đơn'}
                 </span>
               </Button>
 
@@ -208,12 +227,11 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
               >
                 <Fire size={22} weight="duotone" />
                 <span className="text-xs font-extrabold">
-                  {loadingAnswer ? 'Đang phân tích...' : 'Phân Tích Kỳ Này'}
+                  {loadingAnswer ? 'Đang tổng hợp...' : 'Tóm tắt kỳ này'}
                 </span>
               </Button>
             </div>
 
-            {/* Hỏi đáp tài chính Text-to-Query an toàn */}
             <Card className="p-3.5 bg-elevated-bg space-y-2.5">
               <p className="text-xs font-bold text-text-main flex items-center gap-1.5">
                 <ChatCircleDots
@@ -221,7 +239,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
                   weight="duotone"
                   className="text-tone-emerald"
                 />
-                Hỏi số liệu (TypeScript tính cục bộ — 0% gửi lịch sử thô)
+                Hỏi về chi tiêu
               </p>
 
               <div className="flex gap-1.5">
@@ -274,11 +292,10 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
                   />
                   <div>
                     <p className="text-xs font-bold text-text-main">
-                      Cho phép diễn giải qua Gemini Cloud (Opt-In)
+                      Cho phép kết nối Gemini
                     </p>
                     <p className="text-[11px] text-text-sub leading-relaxed">
-                      Chỉ gửi bảng số liệu tổng hợp ẩn danh qua header{' '}
-                      <code className="font-mono">x-goog-api-key</code> — tuyệt đối không gửi ghi chú giao dịch hay thông tin ví.
+                      Chỉ gửi số liệu tổng hợp, không gửi ghi chú cá nhân hay thông tin ví.
                     </p>
                   </div>
                 </div>
@@ -293,7 +310,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
               <div className="pt-2 border-t border-subtle-border space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-text-main">
                   <Key size={15} weight="duotone" className="text-tone-emerald" />
-                  Google AI Studio Free Key (Lưu riêng trên thiết bị này)
+                  Khóa API Gemini (chỉ lưu trên máy này)
                 </div>
 
                 <div className="flex gap-2">
@@ -309,7 +326,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
                     variant="secondary"
                     onClick={() => void handleSaveKey()}
                   >
-                    Lưu Key
+                    Lưu
                   </Button>
                 </div>
               </div>

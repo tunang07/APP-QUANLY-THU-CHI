@@ -148,7 +148,7 @@ ${expenseCats}`;
   return {
     amount: Math.max(0, Math.round(Number(parsed.amount) || 0)),
     categoryAccountId: parsed.categoryAccountId || 'cat_food',
-    note: parsed.note || 'Hóa đơn quét AI',
+    note: parsed.note || 'Hóa đơn đã quét',
   };
 }
 

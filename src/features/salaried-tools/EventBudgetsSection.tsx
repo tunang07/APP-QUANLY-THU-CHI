@@ -117,14 +117,14 @@ export function EventBudgetsSection({ vm }: EventBudgetsSectionProps) {
     });
     toast.info(
       nextExclude
-        ? `Đã tách ${ev.tag} khỏi biểu đồ đốt tiền & Safe-to-Spend tháng`
+        ? `Đã tách ${ev.tag} khỏi hạn mức chi hằng tháng`
         : `Đã gộp ${ev.tag} vào báo cáo chi tiêu tháng`
     );
   };
 
   const handleArchiveEvent = async (id: string) => {
     await archiveEventBudget(id);
-    toast.info('Đã ẩn sự kiện khỏi danh sách hoạt động');
+    toast.info('Đã ẩn sự kiện');
   };
 
   return (
@@ -132,14 +132,9 @@ export function EventBudgetsSection({ vm }: EventBudgetsSectionProps) {
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Hash size={19} weight="bold" className="text-tone-indigo" />
-          <div>
-            <h2 className="text-sm font-bold text-text-main">
-              Ngân sách Sự kiện theo #Tag
-            </h2>
-            <p className="text-[11px] text-text-dim">
-              Theo dõi riêng Du lịch, Tết, Mua sắm lớn — không làm méo tháng sinh hoạt
-            </p>
-          </div>
+          <h2 className="text-sm font-bold text-text-main">
+            Ngân sách sự kiện
+          </h2>
         </div>
 
         <Button
@@ -224,7 +219,7 @@ export function EventBudgetsSection({ vm }: EventBudgetsSectionProps) {
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="text-text-dim">
                     {isExcluded
-                      ? 'Đang tách khỏi Burn Rate & Hạn mức tháng'
+                      ? 'Đang tách khỏi hạn mức tháng'
                       : 'Đang tính chung vào báo cáo tháng'}
                   </span>
                   <button
@@ -308,14 +303,9 @@ export function EventBudgetsSection({ vm }: EventBudgetsSectionProps) {
             />
 
             <div className="flex items-center justify-between gap-2 rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 py-2.5">
-              <div>
-                <p className="text-xs font-bold text-text-main">
-                  Tách khỏi hạn mức chi tiêu tháng
-                </p>
-                <p className="text-[11px] text-text-dim">
-                  Giữ Safe-to-Spend &amp; biểu đồ sinh hoạt không bị nhiễu
-                </p>
-              </div>
+              <p className="text-xs font-bold text-text-main">
+                Tách khỏi hạn mức chi tháng
+              </p>
               <Switch
                 checked={excludeFromMonthly}
                 onCheckedChange={setExcludeFromMonthly}

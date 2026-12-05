@@ -108,9 +108,9 @@ export function WalletManagerSheet() {
         note: `Đối soát số dư thực tế ${selectedWallet.name}`,
       });
 
-      await addEntry(entry, `Hoàn tác đối soát ${selectedWallet.name}`);
+      await addEntry(entry, `Hoàn tác điều chỉnh số dư ${selectedWallet.name}`);
       toast.success(
-        `Đã tạo bút toán đối soát ${formatMoney(diff, { showSign: true })} — khớp 100%!`
+        `Đã điều chỉnh số dư ${formatMoney(diff, { showSign: true })}`
       );
       setMode('wallets');
     } finally {
@@ -269,15 +269,15 @@ export function WalletManagerSheet() {
           <div className="px-4 pb-3 flex items-center justify-between border-b border-subtle-border">
             <Drawer.Title className="text-base font-extrabold text-text-main flex items-center gap-2">
               <WalletIcon size={19} weight="duotone" className="text-tone-emerald" />
-              {mode === 'wallets' && 'Ví, Ngân hàng & Đối soát'}
-              {mode === 'categories' && 'Danh mục & Ngân sách con'}
-              {mode === 'reconcile' && 'Đối soát số dư thực tế'}
-              {mode === 'settle_credit' && 'Sao kê & Tất toán Thẻ'}
-              {mode === 'create_wallet' && 'Thêm Ví / Ngân hàng'}
-              {mode === 'create_category' && 'Thêm Danh mục mới'}
+              {mode === 'wallets' && 'Quản lý ví'}
+              {mode === 'categories' && 'Danh mục thu chi'}
+              {mode === 'reconcile' && 'Cập nhật số dư'}
+              {mode === 'settle_credit' && 'Thanh toán thẻ'}
+              {mode === 'create_wallet' && 'Thêm ví mới'}
+              {mode === 'create_category' && 'Thêm danh mục'}
             </Drawer.Title>
             <Drawer.Description className="sr-only">
-              Quản lý ví ngân hàng, danh mục thu chi, lưu trữ mềm Soft-Archive và đối soát số dư thực tế
+              Quản lý ví, danh mục thu chi và cập nhật số dư thực tế
             </Drawer.Description>
             <button
               type="button"
@@ -438,7 +438,7 @@ export function WalletManagerSheet() {
                                   className="inline-flex items-center gap-1 text-[11px] font-bold text-tone-emerald cursor-pointer"
                                 >
                                   <Scales size={12} weight="bold" />
-                                  Đối soát
+                                  Khớp số dư
                                 </button>
                               )}
                               <button
@@ -446,7 +446,7 @@ export function WalletManagerSheet() {
                                 onClick={() =>
                                   void toggleArchiveAccount(w.id, !isArchived)
                                 }
-                                title="Ẩn mềm (Soft-Archive) bảo toàn báo cáo lịch sử"
+                                title="Ẩn tài khoản nhưng vẫn giữ lịch sử giao dịch"
                                 className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-text-dim hover:text-text-main cursor-pointer"
                               >
                                 <Archive size={12} />
@@ -506,7 +506,7 @@ export function WalletManagerSheet() {
                           }
                           className="px-2.5 py-1 rounded-lg bg-elevated-bg border border-subtle-border text-[11px] font-bold text-text-sub cursor-pointer"
                         >
-                          {isArchived ? 'Khôi phục' : 'Ẩn mềm'}
+                          {isArchived ? 'Hiện lại' : 'Ẩn'}
                         </button>
                       </Card>
                     );
@@ -687,8 +687,8 @@ export function WalletManagerSheet() {
                     Chênh lệch cần điều chỉnh:{' '}
                     <strong className="text-tone-emerald tabular-money">
                       {formatMoney(reconcilePreviewDelta, { showSign: true })}
-                    </strong>
-                    . Ghi vào bút toán <code className="font-semibold">adjustment</code> — không làm lệch báo cáo ăn tiêu.
+                    </strong>{' '}
+                    (không tính vào chi tiêu kỳ này).
                   </p>
                 </div>
 
@@ -845,7 +845,7 @@ export function WalletManagerSheet() {
                   type="text"
                   value={catKeywords}
                   onChange={(e) => setCatKeywords(e.target.value)}
-                  placeholder="Từ khóa NLP (ngăn bằng dấu phẩy)"
+                  placeholder="Từ khóa nhận diện nhanh (ngăn bằng dấu phẩy)"
                   className="w-full min-h-[44px] rounded-2xl bg-elevated-bg border border-subtle-border px-3.5 text-base text-text-main"
                 />
 

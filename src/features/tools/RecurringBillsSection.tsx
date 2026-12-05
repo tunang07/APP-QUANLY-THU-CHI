@@ -107,14 +107,9 @@ export function RecurringBillsSection({ vm }: RecurringBillsSectionProps) {
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CalendarCheck size={19} weight="duotone" className="text-tone-amber" />
-          <div>
-            <h2 className="text-sm font-bold text-text-main">
-              Hóa đơn cố định (Kỳ {cycleKey})
-            </h2>
-            <p className="text-[11px] text-text-dim">
-              Hạch toán chính xác vào kỳ hóa đơn, đồng bộ trực tiếp với Sổ cái
-            </p>
-          </div>
+          <h2 className="text-sm font-bold text-text-main">
+            Hóa đơn định kỳ ({cycleKey})
+          </h2>
         </div>
 
         <Button

@@ -55,13 +55,13 @@ export function BehavioralPatternCard({
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-bold text-text-main">
-            Hành vi chi tiêu theo Thứ (TB / Trung vị)
+            Chi tiêu theo thứ trong tuần
           </h2>
-          <p className="text-[11px] text-text-dim">
-            {peakDay
-              ? `Đỉnh chi TB rơi vào ${peakDay.label === 'CN' ? 'Chủ Nhật' : `Thứ ${peakDay.label.slice(1)}`} (chia theo số ngày đã qua)`
-              : 'Chưa đủ dữ liệu hành vi'}
-          </p>
+          {peakDay && (
+            <p className="text-[11px] text-text-dim">
+              Cao nhất vào {peakDay.label === 'CN' ? 'Chủ Nhật' : `Thứ ${peakDay.label.slice(1)}`}
+            </p>
+          )}
         </div>
 
         <div className="flex gap-1 bg-elevated-bg p-0.5 rounded-xl border border-subtle-border shrink-0">
@@ -146,7 +146,7 @@ export function BehavioralPatternCard({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-text-main flex items-center gap-1.5">
             <Clock size={15} weight="duotone" className="text-tone-indigo" />
-            Phân bổ theo Khung giờ trong ngày
+            Theo khung giờ
           </span>
           {peakTimeSlot && peakTimeSlot.amount > 0 && (
             <span className="text-[11px] font-bold text-tone-indigo">
@@ -189,10 +189,10 @@ export function BehavioralPatternCard({
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-bold text-text-main">
-            Latte Factor (Các khoản nhỏ ≤ 50k)
+            Chi tiêu nhỏ (≤ 50k)
           </p>
           <p className="text-[11px] text-text-sub leading-snug">
-            {smallTxCount} khoản nhỏ tích tiểu thành{' '}
+            {smallTxCount} khoản nhỏ • Tổng{' '}
             <MoneyDisplay
               amount={smallTxTotal}
               className="font-extrabold text-tone-amber"
@@ -201,7 +201,7 @@ export function BehavioralPatternCard({
               <>
                 {' '}
                 (TB <MoneyDisplay amount={avgSmallTx} compact />
-                /lần).
+                /lần)
               </>
             )}
           </p>

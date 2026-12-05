@@ -72,10 +72,10 @@ export default defineConfig({
         'icons/icon-512.png',
       ],
       manifest: {
-        name: 'VibeVí — Sổ Cái Thu Chi Cá Nhân',
+        name: 'VibeVí — Thu Chi Cá Nhân',
         short_name: 'VibeVí',
         description:
-          'Sổ cái phản chiếu (Shadow Ledger) Local-First chuẩn Sổ cái Kép cho iPhone 13.',
+          'Quản lý thu chi cá nhân gọn nhẹ, lưu trữ an toàn ngay trên thiết bị.',
         theme_color: '#000000',
         background_color: '#000000',
         display: 'standalone',
@@ -100,9 +100,9 @@ export default defineConfig({
         ],
         shortcuts: [
           {
-            name: 'Ghi nhanh chi tiêu',
-            short_name: 'Ghi nhanh',
-            description: 'Mở thẳng bàn phím ghi thu chi dưới 2 giây',
+            name: 'Thêm giao dịch',
+            short_name: 'Thêm mới',
+            description: 'Mở nhanh màn hình thêm giao dịch thu chi',
             url: '/?action=quick-add',
             icons: [
               {
