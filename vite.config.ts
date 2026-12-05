@@ -63,8 +63,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      // Chế độ prompt: hỏi người dùng trước khi tải lại app, tránh mất form đang gõ dở!
-      registerType: 'prompt',
+      // Chế độ autoUpdate: iPhone 13 PWA tự nạp và kích hoạt bản mới ngay khi có mạng!
+      registerType: 'autoUpdate',
       includeAssets: [
         'favicon.svg',
         'icons/apple-touch-icon.png',
@@ -117,6 +117,8 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
       },
     }),
   ],
