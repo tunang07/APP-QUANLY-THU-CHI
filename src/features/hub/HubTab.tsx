@@ -191,10 +191,14 @@ export function HubTab({ vm }: HubTabProps) {
           >
             <ShieldCheck size={22} weight="duotone" className="text-tone-amber" />
             <p className="text-xs font-extrabold text-text-main">
-              Khóa PIN &amp; Face ID
+              Khóa &amp; Face ID
             </p>
             <p className="text-[11px] text-text-sub">
-              {deviceConfig.pinHash ? 'Đang bật' : 'Chưa bật'}
+              {(deviceConfig.lampAuthEnabled ?? true)
+                ? 'Đèn bàn & Face ID'
+                : deviceConfig.pinHash
+                  ? 'Đang bật PIN'
+                  : 'Chưa bật'}
             </p>
           </button>
 

@@ -7,14 +7,15 @@ import { hashPinCode, verifyFaceIdPasskey } from '@/lib/security/appLock';
 import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
+import { LampFaceAuthScreen } from './LampFaceAuthScreen';
 
 interface AppLockGuardProps {
   children: ReactNode;
 }
 
 /**
- * Màn chắn nhìn trộm PIN 4 số + Face ID (WebAuthn) — trị triệt để P0-03:
- * - TUYỆT ĐỐI KHÔNG unmount `{children}` khi `veilActive` hoặc khóa PIN!
+ * Màn chắn bảo mật & Cổng Đăng nhập Đèn bàn + Face-First (trị triệt để P0-03):
+ * - TUYỆT ĐỐI KHÔNG unmount `{children}` khi `veilActive` hoặc đang khóa!
  * - Giữ nguyên 100% React Tree, vị trí cuộn và dữ liệu đang gõ dở trong Drawer/Form,
  *   chỉ phủ lớp Overlay `fixed inset-0 z-[100]` kết hợp `inert` + `aria-hidden` lên nền phía sau.
  * - Lắng nghe đầy đủ `visibilitychange`, `pagehide`, `blur`, `focus`, `pageshow` cho iOS Safari PWA.
@@ -33,12 +34,14 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
   const hiddenAtRef = useRef<number | null>(null);
 
   const hasPin = Boolean(deviceConfig.pinHash);
+  const lampAuthEnabled = deviceConfig.lampAuthEnabled ?? true;
+  const requiresAuth = lampAuthEnabled || hasPin;
 
   useEffect(() => {
-    if (!hasPin) {
+    if (!requiresAuth) {
       setAppUnlocked(true);
     }
-  }, [hasPin, setAppUnlocked]);
+  }, [requiresAuth, setAppUnlocked]);
 
   // Lắng nghe chuyển app nền / iOS App Switcher / Control Center để làm mờ màn hình & tự khóa theo timeout
   useEffect(() => {
@@ -46,18 +49,20 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
       if (hiddenAtRef.current === null) {
         hiddenAtRef.current = Date.now();
       }
-      if (hasPin || deviceConfig.privacyMode) {
+      if (requiresAuth || deviceConfig.privacyMode) {
         setVeilActive(true);
       }
     };
 
     const resumeApp = () => {
       setVeilActive(false);
-      if (hasPin && hiddenAtRef.current !== null) {
-        const elapsedMin = (Date.now() - hiddenAtRef.current) / 60_000;
+      if (requiresAuth && hiddenAtRef.current !== null) {
         const timeoutMin = deviceConfig.pinLockTimeoutMinutes ?? 1;
-        if (elapsedMin >= timeoutMin) {
-          setAppUnlocked(false);
+        if (timeoutMin >= 0) {
+          const elapsedMin = (Date.now() - hiddenAtRef.current) / 60_000;
+          if (elapsedMin >= timeoutMin) {
+            setAppUnlocked(false);
+          }
         }
       }
       hiddenAtRef.current = null;
@@ -84,7 +89,7 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
       window.removeEventListener('pageshow', resumeApp);
     };
   }, [
-    hasPin,
+    requiresAuth,
     deviceConfig.privacyMode,
     deviceConfig.pinLockTimeoutMinutes,
     setAppUnlocked,
@@ -136,7 +141,13 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
     }
   };
 
-  const isLocked = hasPin && !appUnlocked;
+  const handleLampAuthUnlock = (info: { username: string; method: string }) => {
+    triggerSuccess();
+    setAppUnlocked(true);
+    toast.success(`Đã mở khóa (${info.method})`);
+  };
+
+  const isLocked = requiresAuth && !appUnlocked;
   const isObscured = veilActive || isLocked;
 
   return (
@@ -162,8 +173,17 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
         </div>
       )}
 
-      {/* Màn hình khóa PIN 4 số + Face ID */}
-      {isLocked && (
+      {/* Màn hình Đăng nhập Đèn bàn + Face-First (Mặc định) */}
+      {isLocked && lampAuthEnabled && (
+        <LampFaceAuthScreen
+          fallbackPinHash={deviceConfig.pinHash}
+          webAuthnEnabled={Boolean(deviceConfig.biometricEnabled)}
+          onUnlock={handleLampAuthUnlock}
+        />
+      )}
+
+      {/* Fallback màn hình PIN 4 số cổ điển (chỉ khi người dùng tắt màn hình Đèn bàn nhưng vẫn giữ PIN) */}
+      {isLocked && !lampAuthEnabled && hasPin && (
         <div
           role="dialog"
           aria-modal="true"
@@ -177,9 +197,7 @@ export function AppLockGuard({ children }: AppLockGuardProps) {
             <h1 className="text-lg font-extrabold tracking-tight">
               Mở khóa VibeVí
             </h1>
-            <p className="text-xs text-zinc-400">
-              Nhập mã PIN để tiếp tục
-            </p>
+            <p className="text-xs text-zinc-400">Nhập mã PIN để tiếp tục</p>
 
             <motion.div
               animate={shake ? { x: [-10, 10, -8, 8, 0] } : { x: 0 }}

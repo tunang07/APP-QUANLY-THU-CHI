@@ -299,7 +299,8 @@ export interface DeviceLocalConfig {
   privacyMode: boolean;
   redactNotesInPrivacyMode: boolean;
   pinHash?: string;
-  pinLockTimeoutMinutes: number;   // 0 = ngay lập tức, 1, 5
+  pinLockTimeoutMinutes: number;   // 0 = ngay lập tức, 1, 5, -1 = chỉ khóa khi mở lại / khóa tay
+  lampAuthEnabled?: boolean;       // Màn hình đăng nhập Đèn bàn + Face-First mặc định bật
   biometricEnabled?: boolean;
   geminiApiKey?: string;
   aiCloudOptIn?: boolean;          // Bắt buộc opt-in tường minh trước khi gửi số liệu ẩn danh lên Cloud LLM

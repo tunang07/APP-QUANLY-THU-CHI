@@ -1,0 +1,1131 @@
+/* ============================================================================
+   VIBEVÍ — INTERACTIVE LAMP & FACE-FIRST BIOMETRIC AUTH STYLES (SCOPED)
+   Tất cả selector được cô lập hoàn toàn trong .lamp-auth-root để không xung đột
+   với Tailwind CSS v4 hay Light/Dark tokens của VibeVí.
+   ============================================================================ */
+
+.lamp-auth-root {
+  --la-bg-void: #0b0d14;
+  --la-bg-card: rgba(22, 25, 37, 0.86);
+  --la-bg-input: rgba(12, 15, 24, 0.78);
+  --la-border: rgba(255, 255, 255, 0.09);
+  --la-coral: #ff4d79;
+  --la-amber: #ff9e7d;
+  --la-emerald: #10b981;
+  --la-rose: #fb7185;
+  --la-text: #f3f5fc;
+  --la-sub: #9ea7c2;
+  --la-dim: #69728f;
+  --la-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background-color: var(--la-bg-void);
+  color: var(--la-text);
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: calc(var(--safe-top, 0px) + 10px) 14px calc(var(--safe-bottom, 0px) + 22px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Cho phép chọn text trong input */
+.lamp-auth-root input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Lưới nền mờ & ánh sáng tỏa ấm khi bật đèn */
+.lamp-auth-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.lamp-auth-grid {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(circle at 50% 30%, rgba(0, 0, 0, 0.75), transparent 76%);
+  -webkit-mask-image: radial-gradient(circle at 50% 30%, rgba(0, 0, 0, 0.75), transparent 76%);
+}
+
+.lamp-auth-spill {
+  position: absolute;
+  top: 2%;
+  left: 5%;
+  width: 90%;
+  height: 68%;
+  background: radial-gradient(
+    ellipse at 50% 24%,
+    rgba(255, 77, 121, 0.24) 0%,
+    rgba(255, 158, 125, 0.14) 36%,
+    rgba(255, 77, 121, 0.04) 62%,
+    transparent 80%
+  );
+  filter: blur(36px);
+  opacity: 0;
+  transform: scale(0.92);
+  transition: opacity 0.65s var(--la-ease), transform 0.75s var(--la-ease);
+}
+
+.lamp-auth-root.is-lamp-on .lamp-auth-spill {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Sân khấu chính (Mặc định dọc tối ưu cho iPhone 13 390×844) */
+.lamp-auth-stage {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 364px;
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+/* KHU VỰC ĐÈN BÀN */
+.lamp-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.lamp-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.lamp-brand-mark {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, rgba(255, 77, 121, 0.24), rgba(255, 158, 125, 0.1));
+  border: 1px solid rgba(255, 158, 125, 0.34);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 18px rgba(255, 77, 121, 0.24);
+}
+
+.lamp-brand-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--la-coral), var(--la-amber));
+  box-shadow: 0 0 12px var(--la-coral);
+  transition: opacity 0.45s ease, box-shadow 0.45s ease;
+}
+
+.lamp-auth-root.is-lamp-off .lamp-brand-dot {
+  opacity: 0.3;
+  box-shadow: none;
+}
+
+.lamp-brand-title {
+  font-size: 0.98rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.lamp-brand-title span {
+  background: linear-gradient(135deg, var(--la-coral), var(--la-amber));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.lamp-brand-sub {
+  font-size: 0.68rem;
+  color: var(--la-sub);
+  font-weight: 500;
+}
+
+.lamp-svg-wrap {
+  width: 100%;
+  max-width: 190px;
+  display: flex;
+  justify-content: center;
+  touch-action: none;
+}
+
+.lamp-svg {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 16px 28px rgba(0, 0, 0, 0.62));
+}
+
+.lamp-light-cone,
+.lamp-desk-pool,
+.lamp-bulb-glow,
+.lamp-shade-rim {
+  opacity: 0;
+  transition: opacity 0.55s var(--la-ease);
+}
+
+.lamp-auth-root.is-lamp-on .lamp-light-cone,
+.lamp-auth-root.is-lamp-on .lamp-desk-pool,
+.lamp-auth-root.is-lamp-on .lamp-bulb-glow,
+.lamp-auth-root.is-lamp-on .lamp-shade-rim {
+  opacity: 1;
+}
+
+.lamp-pull-cord {
+  cursor: grab;
+  outline: none;
+}
+
+.lamp-pull-cord:active {
+  cursor: grabbing;
+}
+
+.lamp-cord-handle-pill {
+  transition: stroke 0.25s ease, filter 0.25s ease;
+}
+
+.lamp-auth-root.is-lamp-off .lamp-cord-handle-pill {
+  stroke: var(--la-amber);
+  animation: laCordPulse 2s ease-in-out infinite;
+}
+
+@keyframes laCordPulse {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 2px rgba(255, 158, 125, 0.25));
+  }
+  50% {
+    filter: drop-shadow(0 0 10px rgba(255, 77, 121, 0.85));
+  }
+}
+
+.lamp-switch-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--la-border);
+  color: var(--la-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.25s ease, background-color 0.25s ease, transform 0.18s ease;
+}
+
+.lamp-switch-pill:active {
+  transform: scale(0.97);
+}
+
+.lamp-switch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--la-dim);
+  transition: background-color 0.35s ease, box-shadow 0.35s ease;
+}
+
+.lamp-auth-root.is-lamp-on .lamp-switch-dot {
+  background: var(--la-amber);
+  box-shadow: 0 0 10px var(--la-coral);
+}
+
+/* THẺ ĐĂNG NHẬP GLASSMORPHISM */
+.lamp-auth-card {
+  position: relative;
+  width: 100%;
+  border-radius: 20px;
+  background: var(--la-bg-card);
+  border: 1px solid var(--la-border);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.58),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  padding: 18px 16px 16px;
+  overflow: hidden;
+  transition: opacity 0.6s var(--la-ease), filter 0.6s var(--la-ease),
+    border-color 0.6s var(--la-ease), box-shadow 0.6s var(--la-ease),
+    transform 0.55s var(--la-ease);
+}
+
+.lamp-auth-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% -10%,
+    rgba(255, 158, 125, 0.22) 0%,
+    rgba(255, 77, 121, 0.08) 38%,
+    transparent 70%
+  );
+  opacity: 0;
+  transition: opacity 0.6s var(--la-ease);
+}
+
+.lamp-auth-root.is-lamp-on .lamp-auth-card {
+  border-color: rgba(255, 158, 125, 0.3);
+  box-shadow: 0 26px 56px rgba(0, 0, 0, 0.58),
+    0 0 36px -14px rgba(255, 77, 121, 0.34),
+    inset 0 1px 0 rgba(255, 210, 192, 0.22);
+}
+
+.lamp-auth-root.is-lamp-on .lamp-auth-card::before {
+  opacity: 1;
+}
+
+/* Trạng thái tắt đèn: form chìm vào bóng tối dịu */
+.lamp-auth-root.is-lamp-off .lamp-auth-card {
+  opacity: 0.42;
+  filter: brightness(0.56) saturate(0.7);
+  transform: scale(0.992);
+}
+
+.lamp-auth-root.is-lamp-off .lamp-auth-card:focus-within {
+  opacity: 0.85;
+  filter: brightness(0.9) saturate(0.95);
+}
+
+/* Header bên trong thẻ & nút Face ID góc trên bên phải */
+.lamp-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.lamp-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 77, 121, 0.13);
+  border: 1px solid rgba(255, 158, 125, 0.28);
+  color: var(--la-amber);
+  font-size: 0.69rem;
+  font-weight: 700;
+}
+
+.lamp-mode-chip.is-locked {
+  background: rgba(251, 113, 133, 0.14);
+  border-color: rgba(251, 113, 133, 0.38);
+  color: var(--la-rose);
+}
+
+.lamp-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.lamp-top-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.lamp-attempt-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--la-rose);
+  background: rgba(251, 113, 133, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.32);
+  padding: 3px 7px;
+  border-radius: 999px;
+}
+
+.lamp-face-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 158, 125, 0.36);
+  background: linear-gradient(145deg, rgba(255, 77, 121, 0.18), rgba(255, 158, 125, 0.08));
+  color: var(--la-amber);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.2s ease, opacity 0.25s ease, border-color 0.25s ease;
+}
+
+.lamp-face-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.lamp-face-btn.is-pulsing::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 77, 121, 0.55);
+  animation: laFacePulse 2.1s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes laFacePulse {
+  0% {
+    opacity: 0.85;
+    transform: scale(0.95);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+}
+
+.lamp-face-btn.is-locked,
+.lamp-face-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.75);
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--la-dim);
+}
+
+.lamp-padlock-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #171a26;
+  border: 1px solid rgba(251, 113, 133, 0.6);
+  color: var(--la-rose);
+  display: grid;
+  place-items: center;
+}
+
+/* Tiêu đề & Tab Sign In / Sign Up */
+.lamp-heading {
+  font-size: 1.24rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.lamp-subtext {
+  margin-top: 3px;
+  font-size: 0.76rem;
+  color: var(--la-sub);
+  line-height: 1.4;
+}
+
+.lamp-tabs {
+  margin-top: 12px;
+  margin-bottom: 12px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 13px;
+  background: rgba(9, 11, 18, 0.72);
+  border: 1px solid var(--la-border);
+}
+
+.lamp-tab-btn {
+  min-height: 35px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--la-sub);
+  font-size: 0.79rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.lamp-tab-btn.is-active {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(255, 77, 121, 0.28), rgba(255, 158, 125, 0.16));
+  border-color: rgba(255, 158, 125, 0.34);
+}
+
+/* Cảnh báo bảo mật khóa 5 lần */
+.lamp-alert-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  margin-bottom: 11px;
+  background: rgba(251, 113, 133, 0.13);
+  border: 1px solid rgba(251, 113, 133, 0.38);
+  color: #fecdd3;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+/* Form & Input (16px chống zoom tự động Safari iOS) */
+.lamp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lamp-field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.lamp-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lamp-label {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--la-sub);
+}
+
+.lamp-quick-demo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 158, 125, 0.32);
+  background: rgba(255, 158, 125, 0.1);
+  color: var(--la-amber);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lamp-forgot-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--la-amber);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lamp-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.lamp-input-icon {
+  position: absolute;
+  left: 12px;
+  color: var(--la-dim);
+  pointer-events: none;
+  display: flex;
+}
+
+.lamp-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 40px 9px 36px;
+  border-radius: 12px;
+  background: var(--la-bg-input);
+  border: 1px solid var(--la-border);
+  color: var(--la-text);
+  font-size: 16px;
+  font-weight: 500;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.lamp-input::placeholder {
+  color: var(--la-dim);
+  font-size: 0.85rem;
+}
+
+.lamp-input:focus {
+  outline: none;
+  border-color: rgba(255, 158, 125, 0.64);
+  box-shadow: 0 0 0 3px rgba(255, 77, 121, 0.18);
+}
+
+.lamp-input:-webkit-autofill,
+.lamp-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--la-text);
+  -webkit-box-shadow: 0 0 0 1000px #101421 inset;
+}
+
+.lamp-input-action {
+  position: absolute;
+  right: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: var(--la-sub);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+/* Dropdown gợi ý tài khoản đã lưu */
+.lamp-suggestions {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  border-radius: 13px;
+  background: rgba(18, 22, 35, 0.98);
+  border: 1px solid rgba(255, 158, 125, 0.3);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.68);
+  overflow: hidden;
+}
+
+.lamp-suggestions-head {
+  padding: 7px 11px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--la-dim);
+  border-bottom: 1px solid var(--la-border);
+  display: flex;
+  justify-content: space-between;
+}
+
+.lamp-suggestion-item {
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  color: var(--la-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lamp-suggestion-item:hover,
+.lamp-suggestion-item:focus-visible {
+  background: rgba(255, 77, 121, 0.15);
+  outline: none;
+}
+
+.lamp-suggestion-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(255, 77, 121, 0.32), rgba(255, 158, 125, 0.2));
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.lamp-suggestion-badge {
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: var(--la-amber);
+  background: rgba(255, 158, 125, 0.12);
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.lamp-field-error {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--la-rose);
+}
+
+/* Remember row & CTA */
+.lamp-remember-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: var(--la-sub);
+}
+
+.lamp-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  color: var(--la-text);
+  font-weight: 600;
+}
+
+.lamp-checkbox-label input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--la-coral);
+}
+
+.lamp-cta-btn {
+  width: 100%;
+  min-height: 45px;
+  border-radius: 13px;
+  border: none;
+  background: linear-gradient(135deg, var(--la-coral) 0%, #ff756b 52%, var(--la-amber) 100%);
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  box-shadow: 0 12px 26px -8px rgba(255, 77, 121, 0.65);
+  transition: transform 0.18s ease, filter 0.2s ease;
+}
+
+.lamp-cta-btn:active {
+  transform: scale(0.985);
+}
+
+.lamp-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 9px;
+  color: var(--la-dim);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.lamp-divider::before,
+.lamp-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--la-border);
+}
+
+.lamp-social-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.lamp-social-btn {
+  min-height: 39px;
+  border-radius: 11px;
+  border: 1px solid var(--la-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--la-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.lamp-social-btn:active {
+  transform: scale(0.97);
+}
+
+/* ============================================================================
+   OVERLAY QUÉT KHUÔN MẶT (FACE-FIRST BIOMETRIC MODAL)
+   Nền tối đặc ngăn tuyệt đối bleed-through từ form phía sau
+   ============================================================================ */
+.lamp-face-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  border-radius: inherit;
+  background: rgb(15, 18, 29);
+  padding: 15px 15px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.lamp-face-overlay-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lamp-face-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.77rem;
+  font-weight: 800;
+  color: var(--la-text);
+}
+
+.lamp-face-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--la-coral);
+  box-shadow: 0 0 10px var(--la-coral);
+  animation: laFaceLiveDot 1.4s ease-in-out infinite;
+}
+
+@keyframes laFaceLiveDot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.lamp-ghost-btn {
+  border-radius: 999px;
+  border: 1px solid var(--la-border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--la-sub);
+  padding: 5px 10px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Khung tròn camera & vòng bù sáng thiếu sáng */
+.lamp-viewfinder-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 2px auto;
+}
+
+.lamp-fill-ring {
+  position: absolute;
+  width: 184px;
+  height: 184px;
+  border-radius: 50%;
+  border: 7px solid rgba(255, 255, 255, 0);
+  box-shadow: 0 0 0 0 rgba(255, 245, 232, 0);
+  pointer-events: none;
+  transition: border-color 0.4s ease, box-shadow 0.4s ease;
+}
+
+.lamp-viewfinder-stage.is-low-light .lamp-fill-ring {
+  border-color: rgba(255, 248, 236, 0.94);
+  box-shadow: 0 0 38px 10px rgba(255, 244, 224, 0.42);
+}
+
+.lamp-viewfinder-circle {
+  position: relative;
+  width: 164px;
+  height: 164px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, #1c2235 0%, #0d101b 100%);
+  border: 2px solid rgba(255, 158, 125, 0.42);
+  box-shadow: 0 0 0 5px rgba(255, 77, 121, 0.1), 0 14px 32px rgba(0, 0, 0, 0.55);
+}
+
+.lamp-webcam-video,
+.lamp-mesh-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lamp-webcam-video {
+  transform: scaleX(-1);
+}
+
+.lamp-mesh-canvas {
+  pointer-events: none;
+}
+
+.lamp-camera-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 158, 125, 0.58);
+}
+
+.lamp-scan-corners {
+  position: absolute;
+  inset: 14px;
+  pointer-events: none;
+}
+
+.lamp-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: rgba(255, 158, 125, 0.8);
+  border-style: solid;
+  border-width: 0;
+}
+
+.lamp-corner.tl {
+  top: 0;
+  left: 0;
+  border-top-width: 2px;
+  border-left-width: 2px;
+  border-top-left-radius: 5px;
+}
+
+.lamp-corner.tr {
+  top: 0;
+  right: 0;
+  border-top-width: 2px;
+  border-right-width: 2px;
+  border-top-right-radius: 5px;
+}
+
+.lamp-corner.bl {
+  bottom: 0;
+  left: 0;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+  border-bottom-left-radius: 5px;
+}
+
+.lamp-corner.br {
+  bottom: 0;
+  right: 0;
+  border-bottom-width: 2px;
+  border-right-width: 2px;
+  border-bottom-right-radius: 5px;
+}
+
+.lamp-scan-laser {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  height: 2px;
+  top: 15%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--la-coral), var(--la-amber), transparent);
+  box-shadow: 0 0 12px var(--la-coral);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.lamp-scan-laser.is-scanning {
+  opacity: 1;
+  animation: laLaserSweep 2s ease-in-out infinite;
+}
+
+@keyframes laLaserSweep {
+  0% {
+    top: 14%;
+  }
+  50% {
+    top: 82%;
+  }
+  100% {
+    top: 14%;
+  }
+}
+
+.lamp-status-block {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.lamp-status-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--la-text);
+}
+
+.lamp-status-title.is-error {
+  color: var(--la-rose);
+}
+
+.lamp-status-title.is-success {
+  color: var(--la-emerald);
+}
+
+.lamp-status-sub {
+  font-size: 0.71rem;
+  color: var(--la-sub);
+  line-height: 1.4;
+}
+
+.lamp-attempt-dots {
+  margin-top: 4px;
+  display: inline-flex;
+  gap: 6px;
+}
+
+.lamp-attempt-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(158, 167, 194, 0.24);
+  border: 1px solid rgba(158, 167, 194, 0.34);
+  transition: background-color 0.25s ease, transform 0.25s ease;
+}
+
+.lamp-attempt-dot.is-failed {
+  background: var(--la-rose);
+  border-color: var(--la-rose);
+  box-shadow: 0 0 9px rgba(251, 113, 133, 0.6);
+  transform: scale(1.15);
+}
+
+.lamp-face-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.lamp-secondary-btn {
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--la-border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--la-text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lamp-demo-box {
+  border-radius: 13px;
+  padding: 9px 10px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px dashed rgba(255, 158, 125, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.lamp-demo-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--la-amber);
+  text-align: center;
+}
+
+.lamp-demo-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.lamp-demo-btn {
+  min-height: 36px;
+  border-radius: 9px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lamp-demo-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.lamp-demo-pass {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+
+.lamp-demo-fail {
+  background: rgba(251, 113, 133, 0.16);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  color: #fda4af;
+}
+
+/* Split-Screen khi màn hình rộng >= 860px (trình duyệt máy tính không bật khung iPhone) */
+@media (min-width: 860px) {
+  .lamp-auth-root {
+    justify-content: center;
+    padding: 28px;
+  }
+
+  .lamp-auth-spill {
+    top: 8%;
+    left: 16%;
+    width: 68%;
+    height: 82%;
+    background: radial-gradient(
+      ellipse at 34% 38%,
+      rgba(255, 77, 121, 0.24) 0%,
+      rgba(255, 158, 125, 0.14) 36%,
+      transparent 78%
+    );
+  }
+
+  .lamp-auth-stage {
+    max-width: 960px;
+    display: grid;
+    grid-template-columns: minmax(280px, 1fr) minmax(380px, 430px);
+    align-items: center;
+    gap: 40px;
+  }
+
+  .lamp-svg-wrap {
+    max-width: 310px;
+  }
+
+  .lamp-auth-card {
+    padding: 24px 24px 22px;
+  }
+
+  .lamp-viewfinder-circle {
+    width: 194px;
+    height: 194px;
+  }
+
+  .lamp-fill-ring {
+    width: 214px;
+    height: 214px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lamp-auth-root *,
+  .lamp-auth-root *::before,
+  .lamp-auth-root *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -546,6 +546,7 @@ export function createDefaultDeviceConfig(): DeviceLocalConfig {
     privacyMode: false,
     redactNotesInPrivacyMode: true,
     pinLockTimeoutMinutes: 1,
+    lampAuthEnabled: true,
     biometricEnabled: false,
     aiCloudOptIn: false,
   };
