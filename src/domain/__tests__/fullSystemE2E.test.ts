@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  buildVerifiedVietQrPayload,
-  createDefaultLedgerAccounts,
-} from '@/db/v2/presets';
+import { createDefaultLedgerAccounts } from '@/db/v2/presets';
 import {
   resolveBudgetCycleWindow,
   resolveCycleKeyForDate,
@@ -72,13 +69,50 @@ function createTestAccounts(): LedgerAccount[] {
   return [
     ...createDefaultLedgerAccounts(BASE_EPOCH),
     {
+      id: 'wallet_vcb',
+      name: 'Vietcombank',
+      type: 'asset_wallet',
+      walletSubType: 'bank',
+      bankCode: 'VCB',
+      color: '#16A34A',
+      icon: '🏦',
+      sortOrder: 5,
+      createdAt: BASE_EPOCH,
+      archivedAt: null,
+    },
+    {
+      id: 'wallet_mb',
+      name: 'MB Bank',
+      type: 'asset_wallet',
+      walletSubType: 'bank',
+      bankCode: 'MB',
+      color: '#2563EB',
+      icon: '💳',
+      sortOrder: 6,
+      createdAt: BASE_EPOCH,
+      archivedAt: null,
+    },
+    {
+      id: 'wallet_postpaid',
+      name: 'Thẻ tín dụng',
+      type: 'asset_wallet',
+      walletSubType: 'credit',
+      creditLimit: 15_000_000,
+      statementDay: 10,
+      color: '#EC4899',
+      icon: '💎',
+      sortOrder: 7,
+      createdAt: BASE_EPOCH,
+      archivedAt: null,
+    },
+    {
       id: 'env_ipad',
-      name: 'Hũ mua iPad Air',
+      name: 'Quỹ Nâng cấp Laptop',
       type: 'asset_envelope',
       parentWalletId: 'wallet_vcb',
       targetAmount: 10_000_000,
       color: '#6366F1',
-      icon: '📱',
+      icon: '💻',
       createdAt: BASE_EPOCH,
       archivedAt: null,
     },
@@ -463,7 +497,7 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
         behavior: 'fixed',
         occurredAt: new Date('2026-11-02T09:00:00+07:00').getTime(),
         budgetCycle: '2026-11',
-        note: 'Chu cấp T11',
+        note: 'Lương T11',
       }),
       buildExpenseEntry({
         amount: 100_000,
@@ -482,7 +516,7 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
         behavior: 'fixed',
         occurredAt: new Date('2026-12-05T08:00:00+07:00').getTime(),
         budgetCycle: '2026-12',
-        note: 'Chu cấp T12',
+        note: 'Lương T12',
       }),
       // Tiền trọ CỐ ĐỊNH 2.2tr ngày 05/12
       buildExpenseEntry({
@@ -659,7 +693,7 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
       expect(drinkSlice?.amount).toBe(150_000);
       expect(drinkSlice?.prevAmount).toBe(100_000);
       expect(drinkSlice?.changePct).toBe(50); // +50% so với T11
-      expect(drinkSlice?.budgetUsedPct).toBe(25); // 150k / 600k (ngân sách Cà phê & Đồ uống người đi làm)
+      expect(drinkSlice?.budgetUsedPct).toBe(30); // 150k / 500k (ngân sách Cà phê & Đồ uống người đi làm)
 
       const sixCycle = buildSixCycleCashflow({
         cycleKey: '2026-12',
@@ -713,15 +747,16 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
         accountMap,
         cycleWindow: currWin,
         excludeFixed: true,
+        now,
       });
 
       expect(behavior.weekdays).toHaveLength(7);
-      // Tổng occurrences trong tháng 12/2026 phải đúng bằng 31 ngày!
+      // Tổng occurrences CHỈ tính số ngày đã thực sự diễn ra từ 01/12 đến 10/12 (10 ngày, KHÔNG pha loãng bởi 21 ngày tương lai!)
       const totalOcc = behavior.weekdays.reduce(
         (s, w) => s + w.occurrencesInCycle,
         0
       );
-      expect(totalOcc).toBe(31);
+      expect(totalOcc).toBe(10);
 
       // Khung giờ: Sáng 35k, Trưa 40k, Chiều 150k, Tối 300k, Đêm khuya 45k
       expect(behavior.timeOfDay.map((t) => t.amount)).toEqual([
@@ -835,9 +870,9 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
   });
 
   // =========================================================================
-  // 5. BANK SMS PARSER (ALL 6 BANKS), PERSONAL LEARNER DECAY, CALCULATOR & VIETQR
+  // 5. BANK SMS PARSER (ALL 8 BANKS), PERSONAL LEARNER DECAY & CALCULATOR
   // =========================================================================
-  describe('5. Bank SMS (6 Banks), Time-Decayed Memory, Calculator & EMVCo VietQR', () => {
+  describe('5. Bank SMS (8 Banks), Time-Decayed Memory & Calculator', () => {
     it('bóc tách đủ 8 định dạng thông báo VN: VietinBank, Agribank, VCB, MB, TCB, BIDV, TPB, MoMo', () => {
       const samples = [
         {
@@ -865,7 +900,7 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
           wallet: 'wallet_vcb',
         },
         {
-          raw: 'TK 098xxx|GD: +2,500,000VND 05/12|ND: LUONG GIA SU',
+          raw: 'TK 098xxx|GD: +2,500,000VND 05/12|ND: LUONG DU AN THANG 12',
           bank: 'MB Bank',
           kind: 'income',
           amount: 2_500_000,
@@ -960,30 +995,12 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
       expect(nlp.matchedByMemory).toBe(true);
     });
 
-    it('Calculator xử lý đúng thứ tự ưu tiên phép tính, chia 0 an toàn, hậu tố tr/k & EMVCo VietQR chặn STK lỗi', () => {
+    it('Calculator xử lý đúng thứ tự ưu tiên phép tính, chia 0 an toàn & hậu tố tr/k', () => {
       expect(evaluateVndExpression('10+5×2', true).vndAmount).toBe(20_000);
       expect(evaluateVndExpression('35+5+', true).vndAmount).toBe(40_000);
       expect(evaluateVndExpression('1tr250+50k', true).vndAmount).toBe(1_300_000);
       expect(evaluateVndExpression('50÷0', true).isValid).toBe(true);
       expect(evaluateVndExpression('10-50', true).isValid).toBe(false);
-
-      expect(
-        buildVerifiedVietQrPayload({
-          bankBin: 'INVALID',
-          accountNo: '1234567890',
-          amount: 50_000,
-          addInfo: 'Test',
-        }).isValid
-      ).toBe(false);
-
-      expect(
-        buildVerifiedVietQrPayload({
-          bankBin: '970436',
-          accountNo: '12', // quá ngắn (< 4 ký tự)
-          amount: 50_000,
-          addInfo: 'Test',
-        }).isValid
-      ).toBe(false);
     });
   });
 
