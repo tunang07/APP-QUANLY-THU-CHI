@@ -14,6 +14,8 @@ import {
   buildDebtSettleEntry,
   buildExpenseEntry,
   buildIncomeEntry,
+  buildMultiCategoryExpenseEntry,
+  buildPaydayAllocationEntry,
   buildRefundEntry,
   buildSplitBillEntry,
   buildTransferEntry,
@@ -43,11 +45,11 @@ function makeTs(
 }
 
 /**
- * Tạo lại sạch sẽ Sandbox `vibevidb_demo` với 2 tháng dữ liệu Sổ cái Kép hoàn hảo:
+ * Tạo lại sạch sẽ Sandbox `vibevidb_demo` theo chân dung Người đi làm nhận lương
+ * dùng 2 ngân hàng chính VietinBank & Agribank:
  * - Bất biến sum(postings) === 0 trên 100% giao dịch
- * - Có đủ cả: Thu nhập cố định, Chi cố định (tiền trọ tách biệt!), Chi biến đổi, Hoàn tiền Shopee (refund),
- *   Chia hóa đơn nhóm đa bút toán, Trả nợ từng phần, Hũ tiết kiệm gắn ví mẹ (asset_envelope),
- *   và Template 1 chạm!
+ * - Bao gồm: Phân bổ Lương 1 chạm (Payday Allocation đa ví/hũ), Tách nhiều danh mục siêu thị,
+ *   Hoàn tiền (refund), Chia hóa đơn nhóm đồng nghiệp, Dư nợ sao kê Thẻ tín dụng, và Ngân sách sự kiện #Tag.
  * - TUYỆT ĐỐI KHÔNG ĐỤNG TỚI `vibevidb_prod`!
  */
 export async function rebuildDemoSandboxDatabase(): Promise<{
@@ -63,46 +65,53 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
   const currCycle = format(now, 'yyyy-MM');
   const prevCycle = format(prevMonthStart, 'yyyy-MM');
 
-  const baseAccounts = createDefaultLedgerAccounts(now.getTime() - 86_400_000 * 65);
+  const baseAccounts = createDefaultLedgerAccounts(
+    now.getTime() - 86_400_000 * 65
+  ).map((acc) =>
+    acc.id === 'wallet_postpaid'
+      ? { ...acc, statementBalance: 450_000, statementDay: 10 }
+      : acc
+  );
 
-  // Hũ tích lũy gắn chặt với ví mẹ (asset_envelope -> parentWalletId)
+  // Hũ tích lũy gắn trực tiếp vào VietinBank & Agribank (asset_envelope -> parentWalletId)
   const demoEnvelopes: LedgerAccount[] = [
     {
-      id: 'env_ipad',
-      name: 'Hũ iPad Air học tập',
+      id: 'env_emergency',
+      name: 'Quỹ dự phòng 6 tháng',
       type: 'asset_envelope',
-      parentWalletId: 'wallet_vcb',
-      targetAmount: 12_500_000,
-      deadline: addDays(now, 95).getTime(),
-      color: '#6366F1',
-      icon: '📱',
+      parentWalletId: 'wallet_vtb',
+      targetAmount: 30_000_000,
+      deadline: addDays(now, 180).getTime(),
+      color: '#10B981',
+      icon: '🛡️',
       sortOrder: 1,
       createdAt: now.getTime() - 86_400_000 * 60,
       archivedAt: null,
     },
     {
-      id: 'env_dalat',
-      name: 'Quỹ Đà Lạt cuối kỳ',
+      id: 'env_travel',
+      name: 'Quỹ Du lịch & Nghỉ dưỡng',
       type: 'asset_envelope',
-      parentWalletId: 'wallet_mb',
-      targetAmount: 3_000_000,
-      deadline: addDays(now, 45).getTime(),
-      color: '#10B981',
-      icon: '🌲',
+      parentWalletId: 'wallet_agb',
+      targetAmount: 8_000_000,
+      deadline: addDays(now, 90).getTime(),
+      color: '#6366F1',
+      icon: '✈️',
       sortOrder: 2,
-      createdAt: now.getTime() - 86_400_000 * 45,
+      createdAt: now.getTime() - 86_400_000 * 50,
       archivedAt: null,
     },
     {
-      id: 'env_emergency',
-      name: 'Quỹ dự phòng khẩn cấp',
+      id: 'env_upgrade',
+      name: 'Quỹ Nâng cấp Thiết bị',
       type: 'asset_envelope',
-      parentWalletId: 'wallet_vcb',
-      targetAmount: 2_000_000,
+      parentWalletId: 'wallet_vtb',
+      targetAmount: 15_000_000,
+      deadline: addDays(now, 140).getTime(),
       color: '#F59E0B',
-      icon: '🛡️',
+      icon: '💻',
       sortOrder: 3,
-      createdAt: now.getTime() - 86_400_000 * 55,
+      createdAt: now.getTime() - 86_400_000 * 45,
       archivedAt: null,
     },
   ];
@@ -111,7 +120,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
   const demoCounterparties: LedgerAccount[] = [
     {
       id: 'recv_minh',
-      name: 'Minh K68 (Nhóm Đồ án)',
+      name: 'Minh (Team Dự án)',
       type: 'receivable',
       color: '#10B981',
       icon: '🤝',
@@ -120,7 +129,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     },
     {
       id: 'recv_huong',
-      name: 'Hương CLB Truyền thông',
+      name: 'Hương (Phòng Kế hoạch)',
       type: 'receivable',
       color: '#10B981',
       icon: '🤝',
@@ -129,7 +138,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     },
     {
       id: 'pay_tuan',
-      name: 'Tuấn (Cùng phòng trọ)',
+      name: 'Tuấn (Nhóm Cầu lông)',
       type: 'payable',
       color: '#F43F5E',
       icon: '🧾',
@@ -145,32 +154,32 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     }
   };
 
-  // Số dư đầu kỳ 2 tháng trước
+  // Số dư đầu kỳ 2 tháng trước trên VietinBank, Agribank, MoMo & Tiền mặt
   const openTs = makeTs(prevMonthStart, 1, 7, 0);
   pushSafe(
     buildAdjustmentEntry({
-      walletAccountId: 'wallet_vcb',
-      deltaAmount: 5_200_000,
+      walletAccountId: 'wallet_vtb',
+      deltaAmount: 14_500_000,
       isOpening: true,
       occurredAt: openTs,
       budgetCycle: prevCycle,
-      note: 'Số dư đầu kỳ Vietcombank',
+      note: 'Số dư đầu kỳ VietinBank',
     })
   );
   pushSafe(
     buildAdjustmentEntry({
-      walletAccountId: 'wallet_mb',
-      deltaAmount: 2_450_000,
+      walletAccountId: 'wallet_agb',
+      deltaAmount: 6_200_000,
       isOpening: true,
       occurredAt: openTs + 1000,
       budgetCycle: prevCycle,
-      note: 'Số dư đầu kỳ MB Bank',
+      note: 'Số dư đầu kỳ Agribank',
     })
   );
   pushSafe(
     buildAdjustmentEntry({
       walletAccountId: 'wallet_momo',
-      deltaAmount: 350_000,
+      deltaAmount: 650_000,
       isOpening: true,
       occurredAt: openTs + 2000,
       budgetCycle: prevCycle,
@@ -180,7 +189,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
   pushSafe(
     buildAdjustmentEntry({
       walletAccountId: 'wallet_cash',
-      deltaAmount: 300_000,
+      deltaAmount: 500_000,
       isOpening: true,
       occurredAt: openTs + 3000,
       budgetCycle: prevCycle,
@@ -188,80 +197,74 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     })
   );
 
-  // Chuyển tiền vào các Hũ tiết kiệm (Từ ví mẹ -> Hũ, tổng tài sản giữ nguyên!)
+  // Chuyển tiền khoanh vào các Hũ tiết kiệm từ VietinBank & Agribank
   pushSafe(
     buildTransferEntry({
-      amount: 3_500_000,
-      fromAccountId: 'wallet_vcb',
-      toAccountId: 'env_ipad',
+      amount: 8_000_000,
+      fromAccountId: 'wallet_vtb',
+      toAccountId: 'env_emergency',
       occurredAt: makeTs(prevMonthStart, 1, 8, 0),
       budgetCycle: prevCycle,
-      note: 'Khoanh quỹ mua iPad từ Vietcombank',
+      note: 'Khoanh Quỹ dự phòng từ VietinBank',
     })
   );
   pushSafe(
     buildTransferEntry({
-      amount: 1_200_000,
-      fromAccountId: 'wallet_mb',
-      toAccountId: 'env_dalat',
+      amount: 2_500_000,
+      fromAccountId: 'wallet_agb',
+      toAccountId: 'env_travel',
       occurredAt: makeTs(prevMonthStart, 1, 8, 5),
       budgetCycle: prevCycle,
-      note: 'Khoanh quỹ du lịch Đà Lạt',
+      note: 'Khoanh Quỹ du lịch từ Agribank',
     })
   );
   pushSafe(
     buildTransferEntry({
-      amount: 1_000_000,
-      fromAccountId: 'wallet_vcb',
-      toAccountId: 'env_emergency',
+      amount: 3_000_000,
+      fromAccountId: 'wallet_vtb',
+      toAccountId: 'env_upgrade',
       occurredAt: makeTs(prevMonthStart, 1, 8, 10),
       budgetCycle: prevCycle,
-      note: 'Khoanh quỹ dự phòng khẩn cấp',
+      note: 'Khoanh Quỹ thiết bị từ VietinBank',
     })
   );
 
   // === THÁNG TRƯỚC ===
   pushSafe(
-    buildIncomeEntry({
-      amount: 4_500_000,
-      walletAccountId: 'wallet_vcb',
-      categoryAccountId: 'cat_family',
-      behavior: 'fixed',
+    buildPaydayAllocationEntry({
+      totalSalary: 15_000_000,
+      incomeCategoryAccountId: 'cat_parttime',
+      primaryWalletAccountId: 'wallet_vtb',
+      allocations: [
+        { targetAccountId: 'env_emergency', amount: 2_000_000 },
+        { targetAccountId: 'env_upgrade', amount: 1_000_000 },
+        { targetAccountId: 'wallet_agb', amount: 4_000_000 },
+      ],
       occurredAt: makeTs(prevMonthStart, 1, 9, 0),
       budgetCycle: prevCycle,
-      note: 'Gia đình chuyển khoản sinh hoạt tháng',
+      note: 'Lương tháng trước (Phân bổ tự động VietinBank)',
     })
   );
   pushSafe(
     buildIncomeEntry({
-      amount: 2_200_000,
-      walletAccountId: 'wallet_mb',
-      categoryAccountId: 'cat_parttime',
-      behavior: 'fixed',
-      occurredAt: makeTs(prevMonthStart, 5, 20, 30),
+      amount: 2_500_000,
+      walletAccountId: 'wallet_agb',
+      categoryAccountId: 'cat_resell',
+      behavior: 'irregular',
+      occurredAt: makeTs(prevMonthStart, 14, 18, 30),
       budgetCycle: prevCycle,
-      note: 'Lương gia sư & làm thêm tháng trước',
-    })
-  );
-  pushSafe(
-    buildTransferEntry({
-      amount: 1_200_000,
-      fromAccountId: 'wallet_vcb',
-      toAccountId: 'wallet_momo',
-      occurredAt: makeTs(prevMonthStart, 2, 9, 15),
-      budgetCycle: prevCycle,
-      note: 'Nạp MoMo từ VCB',
+      note: 'Dự án freelance thiết kế hệ thống',
     })
   );
   pushSafe(
     buildExpenseEntry({
-      amount: 2_200_000,
-      walletAccountId: 'wallet_vcb',
+      amount: 3_200_000,
+      walletAccountId: 'wallet_vtb',
       categoryAccountId: 'cat_housing',
       behavior: 'fixed',
-      occurredAt: makeTs(prevMonthStart, 3, 19, 30),
+      occurredAt: makeTs(prevMonthStart, 2, 19, 30),
       budgetCycle: prevCycle,
-      note: 'Tiền phòng trọ + điện nước tháng trước',
+      note: 'Tiền thuê nhà + dịch vụ tháng trước',
       tags: ['#codinh'],
     })
   );
@@ -274,24 +277,19 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     c: string;
     b: CashflowBehavior;
     note: string;
+    tags?: string[];
   }> = [
-    { day: 1, hour: 12, amt: 35_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Cơm tấm sườn trứng cổng sau' },
-    { day: 2, hour: 14, amt: 25_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Trà sữa kem tuyết Mixue' },
-    { day: 4, hour: 8, amt: 20_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Bánh mì chả cá buổi sáng' },
-    { day: 4, hour: 17, amt: 70_000, w: 'wallet_momo', c: 'cat_transport', b: 'discretionary', note: 'Đổ xăng RON 95-III đầy bình' },
-    { day: 5, hour: 12, amt: 40_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Bún bò Huế căn tin' },
-    { day: 7, hour: 9, amt: 90_000, w: 'wallet_momo', c: 'cat_telecom', b: 'fixed', note: 'Gia hạn gói 4G Viettel ST90N' },
-    { day: 8, hour: 15, amt: 49_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Highlands PhinDi Hạnh Nhân' },
-    { day: 9, hour: 11, amt: 65_000, w: 'wallet_mb', c: 'cat_study', b: 'irregular', note: 'Photo giáo trình Giải thuật' },
-    { day: 10, hour: 20, amt: 165_000, w: 'wallet_mb', c: 'cat_entertainment', b: 'discretionary', note: 'Xem phim CGV U22 + bắp nước' },
-    { day: 12, hour: 12, amt: 35_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Cơm gà xối mỡ' },
-    { day: 14, hour: 18, amt: 240_000, w: 'wallet_postpaid', c: 'cat_shopping', b: 'discretionary', note: 'Đặt áo thun Shopee' },
-    { day: 16, hour: 19, amt: 65_000, w: 'wallet_momo', c: 'cat_food', b: 'discretionary', note: 'Mì cay cấp độ 2' },
-    { day: 19, hour: 12, amt: 35_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Cơm bình dân trưa' },
-    { day: 20, hour: 17, amt: 75_000, w: 'wallet_momo', c: 'cat_transport', b: 'discretionary', note: 'Đổ xăng tuần mới' },
-    { day: 22, hour: 14, amt: 30_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Cà phê muối chú Long' },
-    { day: 25, hour: 19, amt: 180_000, w: 'wallet_mb', c: 'cat_food', b: 'discretionary', note: 'Ăn nướng cùng nhóm đồ án' },
-    { day: 27, hour: 12, amt: 30_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Mì trộn trứng lòng đào' },
+    { day: 2, hour: 12, amt: 55_000, w: 'wallet_agb', c: 'cat_food', b: 'discretionary', note: 'Cơm trưa văn phòng' },
+    { day: 3, hour: 8, amt: 45_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Highlands PhinDi đầu tuần' },
+    { day: 5, hour: 17, amt: 85_000, w: 'wallet_agb', c: 'cat_transport', b: 'discretionary', note: 'Đổ xăng RON 95-III đầy bình' },
+    { day: 7, hour: 9, amt: 150_000, w: 'wallet_momo', c: 'cat_telecom', b: 'fixed', note: 'Gói 4G Viettel & iCloud' },
+    { day: 9, hour: 19, amt: 450_000, w: 'wallet_postpaid', c: 'cat_shopping', b: 'discretionary', note: 'Áo sơ mi công sở Shopee' },
+    { day: 12, hour: 12, amt: 60_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Bún bò Huế trưa' },
+    { day: 15, hour: 20, amt: 280_000, w: 'wallet_agb', c: 'cat_entertainment', b: 'discretionary', note: 'Xem phim CGV cuối tuần' },
+    { day: 18, hour: 18, amt: 520_000, w: 'wallet_agb', c: 'cat_health', b: 'irregular', note: 'Gia hạn thẻ tập Gym tháng' },
+    { day: 21, hour: 14, amt: 49_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Phúc Long trà đào cam sả' },
+    { day: 24, hour: 19, amt: 360_000, w: 'wallet_vtb', c: 'cat_food', b: 'discretionary', note: 'Liên hoan team dự án' },
+    { day: 26, hour: 11, amt: 780_000, w: 'wallet_agb', c: 'cat_housing', b: 'fixed', note: 'Đóng tiền điện nước tháng trước' },
   ];
 
   for (const item of prevExpenses) {
@@ -304,129 +302,115 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
         occurredAt: makeTs(prevMonthStart, item.day, item.hour, 15),
         budgetCycle: prevCycle,
         note: item.note,
+        tags: item.tags,
       })
     );
   }
 
-  // Minh họa Hoàn tiền Shopee (Refund): giảm chi ròng cat_shopping, KHÔNG tăng Thu nhập!
   pushSafe(
     buildRefundEntry({
-      amount: 80_000,
-      walletAccountId: 'wallet_mb',
+      amount: 120_000,
+      walletAccountId: 'wallet_agb',
       categoryAccountId: 'cat_shopping',
       behavior: 'discretionary',
-      occurredAt: makeTs(prevMonthStart, 18, 14, 0),
+      occurredAt: makeTs(prevMonthStart, 16, 14, 0),
       budgetCycle: prevCycle,
-      note: 'Shopee hoàn tiền 1 món hết hàng',
-    })
-  );
-
-  // Trả dư nợ Ví trả sau tháng trước
-  pushSafe(
-    buildTransferEntry({
-      amount: 240_000,
-      fromAccountId: 'wallet_mb',
-      toAccountId: 'wallet_postpaid',
-      occurredAt: makeTs(prevMonthStart, 28, 20, 0),
-      budgetCycle: prevCycle,
-      note: 'Tất toán Ví Trả Sau MoMo đúng hạn',
+      note: 'Shopee hoàn tiền 1 món đổi size',
     })
   );
 
   // === THÁNG HIỆN TẠI ===
   pushSafe(
-    buildIncomeEntry({
-      amount: 4_500_000,
-      walletAccountId: 'wallet_vcb',
-      categoryAccountId: 'cat_family',
-      behavior: 'fixed',
+    buildPaydayAllocationEntry({
+      totalSalary: 15_000_000,
+      incomeCategoryAccountId: 'cat_parttime',
+      primaryWalletAccountId: 'wallet_vtb',
+      allocations: [
+        { targetAccountId: 'env_emergency', amount: 2_500_000 },
+        { targetAccountId: 'env_travel', amount: 1_000_000 },
+        { targetAccountId: 'wallet_agb', amount: 4_500_000 },
+      ],
       occurredAt: makeTs(currMonthStart, 1, 8, 30),
       budgetCycle: currCycle,
-      note: 'Mẹ chuyển tiền sinh hoạt đầu tháng',
-    })
-  );
-  pushSafe(
-    buildTransferEntry({
-      amount: 1_000_000,
-      fromAccountId: 'wallet_vcb',
-      toAccountId: 'wallet_momo',
-      occurredAt: makeTs(currMonthStart, 1, 9, 0),
-      budgetCycle: currCycle,
-      note: 'Nạp MoMo từ VCB',
+      note: 'Lương chính tháng này (Phân bổ VietinBank → Hũ & Agribank)',
     })
   );
 
   if (todayDay >= 2) {
     pushSafe(
       buildExpenseEntry({
-        amount: 2_200_000,
-        walletAccountId: 'wallet_vcb',
+        amount: 3_200_000,
+        walletAccountId: 'wallet_vtb',
         categoryAccountId: 'cat_housing',
         behavior: 'fixed',
         occurredAt: makeTs(currMonthStart, 2, 19, 0),
         budgetCycle: currCycle,
-        note: 'Tiền phòng trọ tháng này',
+        note: 'Tiền thuê nhà tháng này (VietinBank)',
         tags: ['#codinh'],
       })
     );
   }
+
+  // Minh họa Giao dịch Tách Nhiều Danh Mục (Siêu thị WinMart 450k -> 3 danh mục trong 1 bút toán!)
   if (todayDay >= 3) {
     pushSafe(
-      buildIncomeEntry({
-        amount: 2_200_000,
-        walletAccountId: 'wallet_mb',
-        categoryAccountId: 'cat_parttime',
-        behavior: 'fixed',
-        occurredAt: makeTs(currMonthStart, 3, 21, 0),
+      buildMultiCategoryExpenseEntry({
+        walletAccountId: 'wallet_agb',
+        splits: [
+          { categoryAccountId: 'cat_food', amount: 250_000 },
+          { categoryAccountId: 'cat_shopping', amount: 140_000 },
+          { categoryAccountId: 'cat_health', amount: 60_000 },
+        ],
+        behavior: 'discretionary',
+        occurredAt: makeTs(currMonthStart, 3, 18, 20),
         budgetCycle: currCycle,
-        note: 'Lương gia sư & part-time',
+        note: 'Đi siêu thị WinMart cuối tuần (Tách 3 danh mục)',
+        tags: ['#sieuthi'],
       })
     );
   }
 
-  // Minh họa Chia bill nhóm đa bút toán (1 LedgerEntry duy nhất!)
+  // Minh họa Chia hóa đơn đồng nghiệp (1 LedgerEntry đa bút toán!)
   if (todayDay >= 4) {
     pushSafe(
       buildSplitBillEntry({
-        walletAccountId: 'wallet_mb',
+        walletAccountId: 'wallet_agb',
         categoryAccountId: 'cat_food',
         behavior: 'discretionary',
-        myShare: 110_000,
+        myShare: 140_000,
         friendShares: [
-          { counterpartyAccountId: 'recv_minh', counterpartyName: 'Minh K68 (Nhóm Đồ án)', amount: 110_000 },
-          { counterpartyAccountId: 'recv_huong', counterpartyName: 'Hương CLB Truyền thông', amount: 110_000 },
+          { counterpartyAccountId: 'recv_minh', counterpartyName: 'Minh (Team Dự án)', amount: 140_000 },
+          { counterpartyAccountId: 'recv_huong', counterpartyName: 'Hương (Phòng Kế hoạch)', amount: 140_000 },
         ],
         occurredAt: makeTs(currMonthStart, 4, 19, 30),
         budgetCycle: currCycle,
-        note: 'Lẩu Dookki nhóm đồ án (chia 3 người)',
+        note: 'Ăn lẩu team công ty (chia 3 người)',
       })
     );
-    // Hương trả trước 50k (trả từng phần — tự động còn nợ 60k!)
     pushSafe(
       buildDebtSettleEntry({
         direction: 'collect',
-        amount: 50_000,
-        walletAccountId: 'wallet_momo',
+        amount: 80_000,
+        walletAccountId: 'wallet_vtb',
         counterpartyAccountId: 'recv_huong',
-        counterpartyName: 'Hương CLB Truyền thông',
+        counterpartyName: 'Hương (Phòng Kế hoạch)',
         occurredAt: makeTs(currMonthStart, Math.min(todayDay, 5), 1, 15),
         budgetCycle: currCycle,
-        note: 'Hương chuyển trả trước 50k tiền lẩu',
+        note: 'Hương chuyển VietinBank trả trước 80k',
       })
     );
   }
 
-  // Mình nợ Tuấn 95k tiền Wi-Fi + nước bình (ghi nợ 1-1 chuẩn sổ cái kép!)
   pushSafe(
     buildDebtIssueEntry({
       direction: 'borrowed',
-      amount: 95_000,
+      amount: 120_000,
       walletAccountId: 'wallet_cash',
       counterpartyAccountId: 'pay_tuan',
-      counterpartyName: 'Tuấn (Cùng phòng trọ)',
+      counterpartyName: 'Tuấn (Nhóm Cầu lông)',
       occurredAt: makeTs(currMonthStart, Math.min(todayDay, 2), 18, 0),
       budgetCycle: currCycle,
-      note: 'Tuấn ứng trước tiền Wi-Fi & nước bình',
+      note: 'Tuấn ứng trước tiền sân cầu lông tuần này',
     })
   );
 
@@ -438,20 +422,18 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
     c: string;
     b: CashflowBehavior;
     note: string;
+    tags?: string[];
   }> = [
-    { day: 1, hour: 12, amt: 35_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Cơm tấm sườn bì chả' },
-    { day: 1, hour: 15, amt: 25_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Hồng trà kem cheese Mixue' },
-    { day: 2, hour: 8, amt: 20_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Xôi xéo buổi sáng' },
-    { day: 2, hour: 17, amt: 70_000, w: 'wallet_momo', c: 'cat_transport', b: 'discretionary', note: 'Đổ xăng Petrolimex' },
-    // Ngày 3 chỉ có thu nhập -> Ngày 0đ chi tiêu!
-    { day: 4, hour: 12, amt: 45_000, w: 'wallet_momo', c: 'cat_food', b: 'discretionary', note: 'Phở bò tái lăn' },
-    { day: 4, hour: 14, amt: 49_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Highlands trà sen vàng chạy deadline' },
-    { day: 4, hour: 20, amt: 145_000, w: 'wallet_postpaid', c: 'cat_shopping', b: 'irregular', note: 'Mua chuột không dây học code' },
-    { day: 5, hour: 1, amt: 32_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Cà phê sữa đá thức khuya vibecode' },
-    { day: 8, hour: 12, amt: 40_000, w: 'wallet_momo', c: 'cat_food', b: 'discretionary', note: 'Cơm trộn Hàn Quốc' },
-    { day: 10, hour: 14, amt: 35_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Matcha Latte đá xay' },
-    { day: 12, hour: 12, amt: 35_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Cơm rang dưa bò' },
-    { day: 14, hour: 19, amt: 155_000, w: 'wallet_mb', c: 'cat_entertainment', b: 'discretionary', note: 'Thuê sân cầu lông CLB' },
+    { day: 1, hour: 12, amt: 45_000, w: 'wallet_agb', c: 'cat_food', b: 'discretionary', note: 'Cơm trưa văn phòng' },
+    { day: 1, hour: 15, amt: 39_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Cà phê muối chiều' },
+    { day: 2, hour: 8, amt: 30_000, w: 'wallet_cash', c: 'cat_food', b: 'discretionary', note: 'Bánh mì ốp la sáng' },
+    { day: 2, hour: 17, amt: 85_000, w: 'wallet_agb', c: 'cat_transport', b: 'discretionary', note: 'Đổ xăng Petrolimex' },
+    { day: 4, hour: 12, amt: 55_000, w: 'wallet_agb', c: 'cat_food', b: 'discretionary', note: 'Phở bò tái lăn' },
+    { day: 4, hour: 14, amt: 55_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Highlands trà sen vàng' },
+    { day: 4, hour: 20, amt: 240_000, w: 'wallet_postpaid', c: 'cat_shopping', b: 'irregular', note: 'Đặt vé xe & phụ kiện chuyến đi', tags: ['#dulich'] },
+    { day: 5, hour: 8, amt: 35_000, w: 'wallet_momo', c: 'cat_drink', b: 'discretionary', note: 'Cà phê sữa đá sáng' },
+    { day: 8, hour: 12, amt: 50_000, w: 'wallet_agb', c: 'cat_food', b: 'discretionary', note: 'Bún chả Hà Nội' },
+    { day: 10, hour: 19, amt: 420_000, w: 'wallet_vtb', c: 'cat_entertainment', b: 'discretionary', note: 'Đặt cọc homestay cuối năm', tags: ['#dulich'] },
   ];
 
   for (const item of currExpenses) {
@@ -467,6 +449,7 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
           occurredAt: makeTs(currMonthStart, item.day, safeHour, 10),
           budgetCycle: currCycle,
           note: item.note,
+          tags: item.tags,
         })
       );
     }
@@ -475,10 +458,10 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
   const demoBills: RecurringBill[] = [
     {
       id: 'bill_rent',
-      name: 'Tiền phòng trọ & dịch vụ',
-      amount: 2_200_000,
+      name: 'Tiền thuê nhà & dịch vụ',
+      amount: 3_200_000,
       categoryAccountId: 'cat_housing',
-      walletAccountId: 'wallet_vcb',
+      walletAccountId: 'wallet_vtb',
       behavior: 'fixed',
       dayOfMonth: 2,
       lastPaidCycle: todayDay >= 2 ? currCycle : prevCycle,
@@ -486,9 +469,21 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       archivedAt: null,
     },
     {
-      id: 'bill_4g',
-      name: 'Gói 4G Viettel ST90N',
-      amount: 90_000,
+      id: 'bill_electric',
+      name: 'Tiền điện nước & Internet',
+      amount: 800_000,
+      categoryAccountId: 'cat_housing',
+      walletAccountId: 'wallet_agb',
+      behavior: 'fixed',
+      dayOfMonth: 12,
+      lastPaidCycle: prevCycle,
+      isActive: true,
+      archivedAt: null,
+    },
+    {
+      id: 'bill_telecom',
+      name: 'Gói 4G Viettel & iCloud',
+      amount: 150_000,
       categoryAccountId: 'cat_telecom',
       walletAccountId: 'wallet_momo',
       behavior: 'fixed',
@@ -498,25 +493,13 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       archivedAt: null,
     },
     {
-      id: 'bill_electric',
-      name: 'Tiền điện nước chia phòng',
-      amount: 320_000,
-      categoryAccountId: 'cat_housing',
-      walletAccountId: 'wallet_vcb',
+      id: 'bill_gym',
+      name: 'Thẻ tập Gym hằng tháng',
+      amount: 500_000,
+      categoryAccountId: 'cat_health',
+      walletAccountId: 'wallet_agb',
       behavior: 'fixed',
-      dayOfMonth: 12,
-      lastPaidCycle: prevCycle,
-      isActive: true,
-      archivedAt: null,
-    },
-    {
-      id: 'bill_yt',
-      name: 'YouTube Premium & iCloud 50GB',
-      amount: 44_000,
-      categoryAccountId: 'cat_telecom',
-      walletAccountId: 'wallet_momo',
-      behavior: 'fixed',
-      dayOfMonth: 25,
+      dayOfMonth: 18,
       lastPaidCycle: prevCycle,
       isActive: true,
       archivedAt: null,
@@ -526,27 +509,14 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
   const demoTemplates: QuickTemplate[] = [
     {
       id: 'tpl_comtrua',
-      label: 'Cơm trưa 35k',
+      label: 'Cơm trưa 45k',
       kind: 'expense',
       behavior: 'discretionary',
-      amount: 35_000,
-      walletAccountId: 'wallet_cash',
+      amount: 45_000,
+      walletAccountId: 'wallet_agb',
       categoryAccountId: 'cat_food',
-      note: 'Cơm tấm sườn trứng',
-      usageCount: 18,
-      pinned: true,
-      lastUsedAt: now.getTime(),
-    },
-    {
-      id: 'tpl_guixe',
-      label: 'Gửi xe 5k',
-      kind: 'expense',
-      behavior: 'discretionary',
-      amount: 5_000,
-      walletAccountId: 'wallet_cash',
-      categoryAccountId: 'cat_transport',
-      note: 'Vé gửi xe giảng đường',
-      usageCount: 15,
+      note: 'Cơm trưa văn phòng',
+      usageCount: 22,
       pinned: true,
       lastUsedAt: now.getTime(),
     },
@@ -558,21 +528,34 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       amount: 35_000,
       walletAccountId: 'wallet_momo',
       categoryAccountId: 'cat_drink',
-      note: 'Cà phê sữa đá',
-      usageCount: 12,
+      note: 'Cà phê sữa đá sáng',
+      usageCount: 19,
       pinned: true,
       lastUsedAt: now.getTime(),
     },
     {
       id: 'tpl_xang',
-      label: 'Đổ xăng 70k',
+      label: 'Đổ xăng 85k',
       kind: 'expense',
       behavior: 'discretionary',
-      amount: 70_000,
-      walletAccountId: 'wallet_momo',
+      amount: 85_000,
+      walletAccountId: 'wallet_agb',
       categoryAccountId: 'cat_transport',
       note: 'Đổ xăng RON 95',
-      usageCount: 6,
+      usageCount: 11,
+      pinned: true,
+      lastUsedAt: now.getTime(),
+    },
+    {
+      id: 'tpl_guixe',
+      label: 'Gửi xe 10k',
+      kind: 'expense',
+      behavior: 'discretionary',
+      amount: 10_000,
+      walletAccountId: 'wallet_cash',
+      categoryAccountId: 'cat_transport',
+      note: 'Gửi xe tòa nhà',
+      usageCount: 9,
       pinned: false,
       lastUsedAt: now.getTime(),
     },
@@ -598,8 +581,20 @@ export async function rebuildDemoSandboxDatabase(): Promise<{
       await demoDb.quickTemplates.bulkPut(demoTemplates);
       await demoDb.settings.put({
         ...DEFAULT_USER_SETTINGS,
-        monthlyBudget: 5_500_000,
+        monthlyBudget: 8_500_000,
         ledgerEpoch: openTs,
+        eventBudgets: [
+          {
+            id: 'evt_dulich',
+            tag: '#dulich',
+            name: 'Du lịch cuối năm',
+            targetBudget: 3_000_000,
+            icon: '✈️',
+            color: '#6366F1',
+            createdAt: openTs,
+            archivedAt: null,
+          },
+        ],
       });
     }
   );

@@ -40,6 +40,8 @@ export function OverviewTab({ vm }: OverviewTabProps) {
     setActiveTab,
     setWalletManagerOpen,
     setWrappedModalOpen,
+    setPaydayWizardOpen,
+    setMonthEndCloseOpen,
   } = useUIStore();
 
   const updateSettings = useLedgerStore((s) => s.updateSettings);
@@ -48,7 +50,7 @@ export function OverviewTab({ vm }: OverviewTabProps) {
   const rebuildDemoAndSwitch = useLedgerStore((s) => s.rebuildDemoAndSwitch);
 
   const { triggerLight, triggerSuccess } = useHaptics();
-  const { formatMoney } = useMoney();
+  const { formatMoney, privacyMode } = useMoney();
 
   const {
     tenant,
@@ -118,11 +120,13 @@ export function OverviewTab({ vm }: OverviewTabProps) {
   };
 
   const gaugeColor =
-    safeToSpend.status === 'safe'
-      ? '#10B981'
-      : safeToSpend.status === 'warning'
-        ? '#F59E0B'
-        : '#F43F5E';
+    safeToSpend.status === 'uninitialized'
+      ? '#64748B'
+      : safeToSpend.status === 'safe'
+        ? '#10B981'
+        : safeToSpend.status === 'warning'
+          ? '#F59E0B'
+          : '#F43F5E';
 
   const radius = 44;
   const circumference = 2 * Math.PI * radius;
@@ -208,120 +212,160 @@ export function OverviewTab({ vm }: OverviewTabProps) {
         walletCount={activeWallets.length}
       />
 
-      {/* 2. ĐỒNG HỒ SAFE-TO-SPEND (RÀNG BUỘC TRẠNG THÁI PAST | CURRENT | FUTURE — TRỊ P1-3!) */}
-      <Card className="p-4 space-y-3">
-        <div className="flex items-center gap-4">
-          <div className="relative w-[104px] h-[104px] shrink-0 flex items-center justify-center">
-            <svg className="w-full h-full -rotate-90" viewBox="0 0 104 104">
-              <circle
-                cx="52"
-                cy="52"
-                r={radius}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="9"
-                className="text-zinc-200 dark:text-zinc-800"
-              />
-              <circle
-                cx="52"
-                cy="52"
-                r={radius}
-                fill="none"
-                stroke={gaugeColor}
-                strokeWidth="9"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={dashOffset}
-                className="transition-all duration-500 ease-out"
-              />
-            </svg>
-            <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1">
-              <span className="text-[11px] font-semibold text-text-dim">
-                {safeToSpend.temporalStatus === 'CURRENT'
-                  ? `Còn ${safeToSpend.daysRemaining}n`
-                  : safeToSpend.temporalStatus === 'PAST'
-                    ? 'Đã kết'
-                    : 'Dự kiến'}
+      {/* 2. ĐỒNG HỒ SAFE-TO-SPEND (UNINITIALIZED + CHẶN BỞI TIỀN MẶT KHẢ DỤNG + 100% PRIVACY SAFE) */}
+      <Card className="p-4 space-y-3" data-testid="safe-to-spend-card">
+        {safeToSpend.isUninitialized ? (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-text-sub">
+                Hạn mức chi hôm nay
               </span>
-              <span
-                className="text-xs font-extrabold tabular-money"
-                style={{ color: gaugeColor }}
-              >
-                {Math.round(safeToSpend.progressRatio * 100)}%
+              <span className="rounded-full bg-zinc-500/15 border border-subtle-border px-2.5 py-0.5 text-[11px] font-bold text-text-sub">
+                Chưa khởi tạo
               </span>
             </div>
-          </div>
-
-          <div className="flex-1 min-w-0 space-y-1.5">
-            <div className="flex items-center justify-between gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setBudgetDraft(String(settings.monthlyBudget));
-                  setEditingBudget((v) => !v);
-                }}
-                className="inline-flex items-center gap-1 text-xs font-bold text-text-sub hover:text-text-main cursor-pointer"
-              >
-                <span>
-                  {safeToSpend.temporalStatus === 'CURRENT'
-                    ? 'Hôm nay được tiêu'
-                    : safeToSpend.temporalStatus === 'PAST'
-                      ? 'Dư ngân sách kỳ'
-                      : 'Ngân sách dự kiến'}
-                </span>
-                <PencilSimple size={12} />
-              </button>
-
-              {zeroSpendDays > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] font-bold text-tone-amber">
-                  <Flame size={11} weight="fill" />
-                  {zeroSpendDays} ngày 0đ
-                </span>
-              )}
-            </div>
-
-            <MoneyDisplay
-              amount={safeToSpend.remainingToday}
-              className={cn(
-                'text-2xl font-extrabold tracking-tight',
-                safeToSpend.status === 'safe' && 'text-tone-emerald',
-                safeToSpend.status === 'warning' && 'text-tone-amber',
-                safeToSpend.status === 'danger' && 'text-tone-rose'
-              )}
-            />
-
-            <p className="text-[11px] leading-snug text-text-sub">
-              {safeToSpend.temporalStatus !== 'CURRENT' ? (
-                <>
-                  Tổng chi ròng kỳ {cycleWindow.label}:{' '}
-                  <MoneyDisplay
-                    amount={safeToSpend.spentTotalCycle}
-                    className="font-bold text-text-main"
-                  />
-                </>
-              ) : safeToSpend.status === 'danger' ? (
-                <>
-                  Vượt định mức hôm nay! Cần giảm{' '}
-                  <MoneyDisplay
-                    amount={safeToSpend.rebalanceCutTomorrow}
-                    className="font-bold text-tone-rose"
-                  />
-                  /ngày từ mai.
-                </>
-              ) : (
-                <>
-                  Hạn mức kỳ:{' '}
-                  <MoneyDisplay
-                    amount={settings.monthlyBudget}
-                    compact
-                    className="font-bold text-text-main"
-                  />{' '}
-                  • Dư ~{toPhoBowls(Math.max(0, safeToSpend.remainingToday))} bát phở
-                </>
-              )}
+            <p className="text-sm font-bold text-text-main leading-snug">
+              Nhập số dư ban đầu VietinBank / Agribank hoặc ghi khoản lương đầu tiên để kích hoạt đồng hồ Safe-to-Spend.
             </p>
+            <div className="flex flex-wrap gap-2 pt-0.5">
+              <Button size="sm" onClick={() => setPaydayWizardOpen(true)}>
+                💼 Ghi &amp; Phân bổ Lương
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setMonthEndCloseOpen(true)}
+              >
+                ⚖️ Nhập số dư đầu kỳ
+              </Button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="flex items-center gap-4">
+            <div className="relative w-[104px] h-[104px] shrink-0 flex items-center justify-center">
+              <svg className="w-full h-full -rotate-90" viewBox="0 0 104 104">
+                <circle
+                  cx="52"
+                  cy="52"
+                  r={radius}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="9"
+                  className="text-zinc-200 dark:text-zinc-800"
+                />
+                <circle
+                  cx="52"
+                  cy="52"
+                  r={radius}
+                  fill="none"
+                  stroke={gaugeColor}
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                  className="transition-all duration-500 ease-out"
+                />
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-1">
+                <span className="text-[11px] font-semibold text-text-dim">
+                  {safeToSpend.temporalStatus === 'CURRENT'
+                    ? `Còn ${safeToSpend.daysRemaining}n`
+                    : safeToSpend.temporalStatus === 'PAST'
+                      ? 'Đã kết'
+                      : 'Dự kiến'}
+                </span>
+                <span
+                  className="text-xs font-extrabold tabular-money"
+                  style={{ color: gaugeColor }}
+                >
+                  {Math.round(safeToSpend.progressRatio * 100)}%
+                </span>
+              </div>
+            </div>
+
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <div className="flex items-center justify-between gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBudgetDraft(String(settings.monthlyBudget));
+                    setEditingBudget((v) => !v);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-text-sub hover:text-text-main whitespace-nowrap cursor-pointer"
+                >
+                  <span>
+                    {safeToSpend.temporalStatus === 'CURRENT'
+                      ? 'Hôm nay được tiêu'
+                      : safeToSpend.temporalStatus === 'PAST'
+                        ? 'Dư ngân sách kỳ'
+                        : 'Ngân sách dự kiến'}
+                  </span>
+                  <PencilSimple size={12} />
+                </button>
+              </div>
+
+              <MoneyDisplay
+                amount={safeToSpend.remainingToday}
+                className={cn(
+                  'text-2xl font-extrabold tracking-tight block',
+                  safeToSpend.status === 'safe' && 'text-tone-emerald',
+                  safeToSpend.status === 'warning' && 'text-tone-amber',
+                  safeToSpend.status === 'danger' && 'text-tone-rose'
+                )}
+              />
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {zeroSpendDays > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10.5px] font-bold text-tone-amber">
+                    <Flame size={11} weight="fill" />
+                    {zeroSpendDays} ngày 0đ
+                  </span>
+                )}
+                {safeToSpend.isCashConstrained && (
+                  <span className="inline-flex items-center rounded-full bg-rose-500/12 border border-rose-500/30 px-2 py-0.5 text-[10.5px] font-bold text-tone-rose">
+                    Giới hạn tiền mặt khả dụng
+                  </span>
+                )}
+              </div>
+
+              <p className="text-[11px] leading-snug text-text-sub">
+                {safeToSpend.temporalStatus !== 'CURRENT' ? (
+                  <>
+                    Tổng chi ròng kỳ {cycleWindow.label}:{' '}
+                    <MoneyDisplay
+                      amount={safeToSpend.spentTotalCycle}
+                      className="font-bold text-text-main"
+                    />
+                  </>
+                ) : safeToSpend.status === 'danger' ? (
+                  <>
+                    Vượt định mức hôm nay! Cần giảm{' '}
+                    <MoneyDisplay
+                      amount={safeToSpend.rebalanceCutTomorrow}
+                      className="font-bold text-tone-rose"
+                    />
+                    /ngày từ mai.
+                  </>
+                ) : (
+                  <>
+                    Hạn mức kỳ:{' '}
+                    <MoneyDisplay
+                      amount={settings.monthlyBudget}
+                      compact
+                      className="font-bold text-text-main"
+                    />
+                    {!privacyMode && (
+                      <>
+                        {' '}
+                        • Dư ~{toPhoBowls(Math.max(0, safeToSpend.remainingToday))} bát phở
+                      </>
+                    )}
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+        )}
 
         {editingBudget && (
           <div className="pt-2 border-t border-subtle-border flex items-center gap-2">
@@ -339,6 +383,40 @@ export function OverviewTab({ vm }: OverviewTabProps) {
           </div>
         )}
       </Card>
+
+      {/* Dải thao tác nhanh cho Người nhận lương */}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => setPaydayWizardOpen(true)}
+          className="rounded-2xl bg-card-bg border border-subtle-border px-3 py-2.5 flex items-center gap-2 text-left active:scale-[0.98] transition cursor-pointer"
+        >
+          <span className="text-lg">💼</span>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-text-main truncate">
+              Phân bổ Lương
+            </p>
+            <p className="text-[10.5px] text-text-dim truncate">
+              VietinBank → Hũ &amp; Agri
+            </p>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMonthEndCloseOpen(true)}
+          className="rounded-2xl bg-card-bg border border-subtle-border px-3 py-2.5 flex items-center gap-2 text-left active:scale-[0.98] transition cursor-pointer"
+        >
+          <span className="text-lg">🧾</span>
+          <div className="min-w-0">
+            <p className="text-xs font-extrabold text-text-main truncate">
+              Đối soát 5 phút
+            </p>
+            <p className="text-[10.5px] text-text-dim truncate">
+              Khớp App NH &amp; Khóa sổ
+            </p>
+          </div>
+        </button>
+      </div>
 
       {/* 3. TRỢ LÝ CẢNH BÁO THÔNG MINH (CHỐNG NHIỄU CHI CỐ ĐỊNH + 100% PRIVACY SAFE) */}
       {insights.length > 0 && (
@@ -389,6 +467,9 @@ export function OverviewTab({ vm }: OverviewTabProps) {
                 </div>
                 <p className="text-[11px] leading-relaxed text-text-sub">
                   {ins.description}
+                  {!privacyMode && ins.phoBowls ? (
+                    <> (~{ins.phoBowls} bát phở)</>
+                  ) : null}
                 </p>
               </Card>
             ))}

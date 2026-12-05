@@ -218,6 +218,7 @@ export function BackupImportSheet() {
             </Drawer.Description>
             <button
               type="button"
+              aria-label="Đóng"
               onClick={() => setBackupImportOpen(false)}
               className="w-8 h-8 rounded-full bg-elevated-bg flex items-center justify-center text-text-sub cursor-pointer"
             >
@@ -275,7 +276,7 @@ export function BackupImportSheet() {
                   onClick={handleSharePreparedEncrypted}
                 >
                   <DownloadSimple size={15} weight="bold" />
-                  Chia sẻ file mã hóa ({preparedEncFile.name})
+                  <span className="truncate">Chia sẻ {preparedEncFile.name}</span>
                 </Button>
               )}
             </Card>
@@ -299,7 +300,7 @@ export function BackupImportSheet() {
                 onClick={() => fileInputRef.current?.click()}
               >
                 <UploadSimple size={15} weight="bold" />
-                Chọn file sao lưu để kiểm tra trước
+                Chọn file sao lưu (.json / .enc.json)
               </Button>
 
               {pendingRawText && (

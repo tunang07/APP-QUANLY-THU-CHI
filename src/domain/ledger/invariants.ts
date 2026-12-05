@@ -1,15 +1,63 @@
-import type { AccountType, LedgerAccount, LedgerEntry, Posting } from './types';
+import {
+  isQuickAddEntryKind,
+  type AccountType,
+  type EntryKind,
+  type LedgerAccount,
+  type LedgerEntry,
+  type Posting,
+} from './types';
 
 export interface DerivedLedgerState {
   accountBalances: Map<string, number>;      // Số dư trực tiếp của mọi tài khoản
   walletBankTotals: Map<string, number>;     // Số dư thực trên App ngân hàng = Ví + Tổng Hũ con
   walletAvailableTotals: Map<string, number>;// Số dư khả dụng tự do tiêu = Balance(Ví)
+  liquidUnallocatedCash: number;             // Tiền mặt / Ngân hàng / Ví ĐT khả dụng thực tế (không tính thẻ tín dụng âm & không tính hũ đã khoanh)
   totalWalletAssets: number;                 // Tổng các ví (đã trừ nợ trả sau âm)
   totalEnvelopes: number;                    // Tổng các hũ tích lũy
   totalReceivables: number;                  // Tổng bạn bè đang nợ mình (>= 0)
   totalPayables: number;                     // Tổng mình đang nợ bạn bè (>= 0, hiển thị dương)
   netWorth: number;                          // Tài sản ròng = Ví + Hũ + Phải thu - Phải trả
   accountingBalanceCheck: number;            // Phải LUÔN === 0 (Bất biến kế toán kép)
+}
+
+/**
+ * Lỗi vi phạm ranh giới nhóm kế toán khi cập nhật bút toán (Phòng thủ Lớp 2 — Runtime Hard Guard)
+ */
+export class LedgerKindMutationError extends Error {
+  readonly prevKind: EntryKind;
+  readonly nextKind: EntryKind;
+
+  constructor(prevKind: EntryKind, nextKind: EntryKind) {
+    super(
+      `Không được phép đổi loại bút toán vượt ranh giới kế toán (${prevKind} → ${nextKind}). Hãy xóa mềm và tạo mới trong đúng phân hệ.`
+    );
+    this.name = 'LedgerKindMutationError';
+    this.prevKind = prevKind;
+    this.nextKind = nextKind;
+  }
+}
+
+/**
+ * Rào chắn Domain Repository: cấm tuyệt đối đột biến `kind` vượt ranh giới nhóm kế toán
+ * (VD: cấm biến debt_issue / debt_settle / adjustment thành expense và ngược lại)
+ */
+export function assertValidKindTransition(
+  prevKind: EntryKind,
+  nextKind: EntryKind
+): void {
+  if (prevKind === nextKind) return;
+
+  const prevIsQuick = isQuickAddEntryKind(prevKind);
+  const nextIsQuick = isQuickAddEntryKind(nextKind);
+
+  if (prevIsQuick !== nextIsQuick) {
+    throw new LedgerKindMutationError(prevKind, nextKind);
+  }
+
+  // Các bút toán hệ thống (debt_issue, debt_settle, adjustment) không được đổi loại lẫn nhau
+  if (!prevIsQuick) {
+    throw new LedgerKindMutationError(prevKind, nextKind);
+  }
 }
 
 /**
@@ -98,6 +146,7 @@ export function deriveLedgerBalances(
   // Cộng dồn hũ tích lũy về ví mẹ để đối soát khớp 100% với app ngân hàng thực tế
   const envelopeSumByParent = new Map<string, number>();
   let totalWalletAssets = 0;
+  let liquidUnallocatedCash = 0;
   let totalEnvelopes = 0;
   let totalReceivables = 0;
   let totalPayables = 0;
@@ -114,7 +163,12 @@ export function deriveLedgerBalances(
         );
       }
     } else if (acc.type === 'asset_wallet') {
-      if (!acc.isExcludedFromTotal) totalWalletAssets += bal;
+      if (!acc.isExcludedFromTotal) {
+        totalWalletAssets += bal;
+        if (acc.walletSubType !== 'credit') {
+          liquidUnallocatedCash += bal;
+        }
+      }
     } else if (acc.type === 'receivable') {
       if (bal > 0) totalReceivables += bal;
       else if (bal < 0) totalPayables += Math.abs(bal);
@@ -143,6 +197,7 @@ export function deriveLedgerBalances(
     accountBalances,
     walletBankTotals,
     walletAvailableTotals,
+    liquidUnallocatedCash,
     totalWalletAssets,
     totalEnvelopes,
     totalReceivables,

@@ -22,7 +22,7 @@ export function IosShortcutGuideSheet() {
   const { shortcutGuideOpen, setShortcutGuideOpen } = useUIStore();
   const portalContainer = usePortalContainer();
 
-  const sampleSignedText = `${SHORTCUT_CLIPBOARD_PREFIX} ăn phở bò 45k momo`;
+  const sampleSignedText = `${SHORTCUT_CLIPBOARD_PREFIX} ăn trưa 45k agri`;
 
   const copySample = async () => {
     try {
@@ -54,6 +54,7 @@ export function IosShortcutGuideSheet() {
             </Drawer.Description>
             <button
               type="button"
+              aria-label="Đóng"
               onClick={() => setShortcutGuideOpen(false)}
               className="w-8 h-8 rounded-full bg-elevated-bg flex items-center justify-center text-text-sub cursor-pointer"
             >
@@ -110,16 +111,16 @@ export function IosShortcutGuideSheet() {
 
             <Card className="p-3 bg-indigo-500/8 border-indigo-500/25 text-xs space-y-1">
               <p className="font-bold text-tone-indigo">
-                Mẹo thêm: Dán trực tiếp SMS / Thông báo ngân hàng!
+                Dán trực tiếp SMS / Biến động 8 Ngân hàng VN!
               </p>
               <p className="text-text-sub leading-relaxed">
-                Copy thông báo trừ tiền của <strong>VCB, MB Bank, Techcombank, MoMo</strong> rồi bấm nút <strong>Dán</strong> trong khung ghi nhanh — Regex 0ms sẽ tự tách số tiền, ví và đoán danh mục.
+                Copy thông báo trừ tiền của <strong>VietinBank (iPay), Agribank, VCB, MB Bank, Techcombank, BIDV, TPBank, MoMo</strong> rồi bấm nút <strong>Dán</strong> — Regex 0ms tự tách số tiền, ví và danh mục. (Lưu ý: Apple chặn Automation bắt OTT Push bên thứ 3, nên chỉ Apple Pay Wallet / SMS Banking / dán thủ công là hợp lệ trên iOS.)
               </p>
             </Card>
 
             <Button className="w-full" onClick={() => void copySample()}>
               <Copy size={16} weight="bold" />
-              Chép mẫu lệnh [VIBEVÍ] để test ngay
+              Chép mẫu lệnh [VIBEVÍ]
             </Button>
           </div>
         </Drawer.Content>

@@ -1,4 +1,5 @@
 const PBKDF2_ITERATIONS = 310_000;
+export const ENCRYPTED_ENVELOPE_FORMAT_VERSION = 2;
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -20,6 +21,7 @@ function base64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
 
 export interface EncryptedEnvelope {
   encrypted: true;
+  formatVersion?: number; // v2+: gắn toàn bộ siêu dữ liệu tiêu đề vào AES-GCM AAD!
   alg: 'AES-GCM-256';
   kdf: 'PBKDF2-SHA256';
   iterations: number;
@@ -29,7 +31,27 @@ export interface EncryptedEnvelope {
 }
 
 /**
- * Mã băm kiểm tra toàn vẹn dữ liệu SHA-256 (có fallback tất định trên HTTP LAN)
+ * Xây dựng Additional Authenticated Data (AAD) cho AES-GCM 256-bit:
+ * Gắn chặt toàn bộ siêu dữ liệu tiêu đề vào thẻ xác thực 128-bit GHASH,
+ * chặn đứng mọi hành vi sửa đổi header (formatVersion, kdf, iterations, salt, iv) trước khi chạm JSON/Zod!
+ */
+export function buildEnvelopeAad(envelope: {
+  formatVersion: number;
+  kdf: string;
+  iterations: number;
+  salt: string;
+  iv: string;
+}): Uint8Array<ArrayBuffer> {
+  const raw = `${envelope.formatVersion}|${envelope.kdf}|${envelope.iterations}|${envelope.salt}|${envelope.iv}`;
+  const encoded = new TextEncoder().encode(raw);
+  const buf = new ArrayBuffer(encoded.byteLength);
+  const out = new Uint8Array(buf);
+  out.set(encoded);
+  return out;
+}
+
+/**
+ * Mã băm kiểm tra toàn vẹn dữ liệu SHA-256 trên chuỗi UTF-8 nguyên bản (có fallback tất định trên HTTP LAN)
  */
 export async function computeSha256Hex(text: string): Promise<string> {
   if (typeof crypto !== 'undefined' && crypto.subtle) {
@@ -81,7 +103,7 @@ async function deriveAesKey(
 }
 
 /**
- * Mã hóa chuỗi văn bản bằng AES-GCM 256-bit + PBKDF2 (>= 310.000 vòng)
+ * Mã hóa chuỗi văn bản bằng AES-GCM 256-bit (AEAD + AAD) + PBKDF2 (>= 310.000 vòng)
  */
 export async function encryptWithPassphrase(
   plaintext: string,
@@ -97,26 +119,40 @@ export async function encryptWithPassphrase(
   crypto.getRandomValues(salt);
   crypto.getRandomValues(iv);
 
+  const saltB64 = bytesToBase64(salt);
+  const ivB64 = bytesToBase64(iv);
+  const formatVersion = ENCRYPTED_ENVELOPE_FORMAT_VERSION;
+  const kdf = 'PBKDF2-SHA256' as const;
+
+  const aad = buildEnvelopeAad({
+    formatVersion,
+    kdf,
+    iterations: PBKDF2_ITERATIONS,
+    salt: saltB64,
+    iv: ivB64,
+  });
+
   const key = await deriveAesKey(passphrase, salt, PBKDF2_ITERATIONS);
   const encryptedBuf = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
+    { name: 'AES-GCM', iv, additionalData: aad },
     key,
     new TextEncoder().encode(plaintext)
   );
 
   return {
     encrypted: true,
+    formatVersion,
     alg: 'AES-GCM-256',
-    kdf: 'PBKDF2-SHA256',
+    kdf,
     iterations: PBKDF2_ITERATIONS,
-    salt: bytesToBase64(salt),
-    iv: bytesToBase64(iv),
+    salt: saltB64,
+    iv: ivB64,
     ciphertext: bytesToBase64(new Uint8Array(encryptedBuf)),
   };
 }
 
 /**
- * Giải mã phong bì AES-GCM 256-bit
+ * Giải mã phong bì AES-GCM 256-bit (xác thực toàn vẹn AEAD + AAD cho formatVersion >= 2)
  */
 export async function decryptWithPassphrase(
   envelope: EncryptedEnvelope,
@@ -125,20 +161,30 @@ export async function decryptWithPassphrase(
   const salt = base64ToBytes(envelope.salt);
   const iv = base64ToBytes(envelope.iv);
   const ciphertext = base64ToBytes(envelope.ciphertext);
-  const key = await deriveAesKey(
-    passphrase,
-    salt,
-    Math.max(100_000, envelope.iterations || PBKDF2_ITERATIONS)
-  );
+  const iterations = Math.max(100_000, envelope.iterations || PBKDF2_ITERATIONS);
+  const key = await deriveAesKey(passphrase, salt, iterations);
+
+  const algorithm: AesGcmParams =
+    typeof envelope.formatVersion === 'number' && envelope.formatVersion >= 2
+      ? {
+          name: 'AES-GCM',
+          iv,
+          additionalData: buildEnvelopeAad({
+            formatVersion: envelope.formatVersion,
+            kdf: envelope.kdf,
+            iterations: envelope.iterations,
+            salt: envelope.salt,
+            iv: envelope.iv,
+          }),
+        }
+      : { name: 'AES-GCM', iv };
 
   try {
-    const plainBuf = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv },
-      key,
-      ciphertext
-    );
+    const plainBuf = await crypto.subtle.decrypt(algorithm, key, ciphertext);
     return new TextDecoder().decode(plainBuf);
   } catch {
-    throw new Error('Sai mật khẩu giải mã hoặc file sao lưu đã bị sửa đổi');
+    throw new Error(
+      'Sai mật khẩu giải mã hoặc tiêu đề/dữ liệu file sao lưu đã bị sửa đổi'
+    );
   }
 }

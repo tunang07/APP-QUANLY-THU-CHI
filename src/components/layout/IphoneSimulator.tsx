@@ -87,9 +87,9 @@ export function IphoneSimulator({ children }: IphoneSimulatorProps) {
   }
 
   return (
-    <div className="min-h-dvh w-full bg-[#06070A] bg-[radial-gradient(ellipse_80%_50%_at_50%_-15%,rgba(16,185,129,0.14),transparent)] flex flex-col items-center justify-center py-5 px-4 select-none">
+    <div className="h-dvh w-full overflow-hidden bg-[#06070A] bg-[radial-gradient(ellipse_80%_50%_at_50%_-15%,rgba(16,185,129,0.14),transparent)] flex flex-col items-center justify-center py-3 px-4 select-none">
       {/* Thanh công cụ Preview trên máy tính */}
-      <div className="mb-3.5 flex items-center gap-3 rounded-full bg-zinc-900/90 border border-white/10 px-4 py-1.5 text-xs text-zinc-300 shadow-lg backdrop-blur-xl">
+      <div className="mb-2.5 flex items-center gap-3 rounded-full bg-zinc-900/90 border border-white/10 px-4 py-1.5 text-xs text-zinc-300 shadow-lg backdrop-blur-xl shrink-0">
         <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
           iPhone 13 Super Retina XDR
@@ -106,8 +106,20 @@ export function IphoneSimulator({ children }: IphoneSimulatorProps) {
         </button>
       </div>
 
-      {/* Khung nhôm Midnight iPhone 13 */}
-      <div className="relative w-[414px] h-[868px] rounded-[56px] p-[12px] bg-gradient-to-b from-zinc-700 via-zinc-900 to-zinc-800 shadow-[0_30px_90px_rgba(0,0,0,0.85),0_0_0_1px_rgba(255,255,255,0.12)_inset]">
+      {/* Khung nhôm Midnight iPhone 13 — co giãn thuần CSS để luôn trọn khung trên laptop 1024×768 / 1280×800! */}
+      <div
+        className="flex items-center justify-center"
+        style={{
+          height: 'min(868px, calc(100dvh - 80px))',
+        }}
+      >
+        <div
+          style={{
+            transform: 'scale(min(1, calc((100dvh - 80px) / 868px)))',
+            transformOrigin: 'center center',
+          }}
+          className="relative w-[414px] h-[868px] shrink-0 rounded-[56px] p-[12px] bg-gradient-to-b from-zinc-700 via-zinc-900 to-zinc-800 shadow-[0_30px_90px_rgba(0,0,0,0.85),0_0_0_1px_rgba(255,255,255,0.12)_inset]"
+        >
         <div className="absolute -left-[3px] top-[148px] w-[3px] h-8 bg-zinc-700 rounded-l-sm" />
         <div className="absolute -left-[3px] top-[202px] w-[3px] h-14 bg-zinc-700 rounded-l-sm" />
         <div className="absolute -left-[3px] top-[270px] w-[3px] h-14 bg-zinc-700 rounded-l-sm" />
@@ -159,6 +171,7 @@ export function IphoneSimulator({ children }: IphoneSimulatorProps) {
           <div className="pointer-events-none absolute bottom-2 inset-x-0 z-50 flex justify-center">
             <div className="w-[134px] h-[5px] rounded-full bg-zinc-900/35 dark:bg-white/35" />
           </div>
+        </div>
         </div>
       </div>
     </div>

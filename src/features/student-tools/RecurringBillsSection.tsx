@@ -191,6 +191,7 @@ export function RecurringBillsSection({ vm }: RecurringBillsSectionProps) {
               </Drawer.Description>
               <button
                 type="button"
+                aria-label="Đóng"
                 onClick={() => setAddOpen(false)}
                 className="w-8 h-8 rounded-full bg-elevated-bg flex items-center justify-center text-text-sub cursor-pointer"
               >

@@ -8,6 +8,7 @@ import { DEFAULT_USER_SETTINGS } from '@/db/v2/presets';
 import { rebuildDemoSandboxDatabase } from '@/db/v2/seedDemo';
 import {
   assertLedgerEntryInvariant,
+  assertValidKindTransition,
   deriveLedgerBalances,
   type DerivedLedgerState,
 } from '@/domain/ledger/invariants';
@@ -22,6 +23,7 @@ import type {
 } from '@/domain/ledger/types';
 import { uuidv7 } from '@/domain/ledger/uuidv7';
 import { recordNlpPersonalMemory } from '@/domain/nlp/personalLearner';
+import { useUIStore } from './useUIStore';
 
 export interface UndoCommand {
   id: string;
@@ -33,6 +35,7 @@ const EMPTY_DERIVED: DerivedLedgerState = {
   accountBalances: new Map(),
   walletBankTotals: new Map(),
   walletAvailableTotals: new Map(),
+  liquidUnallocatedCash: 0,
   totalWalletAssets: 0,
   totalEnvelopes: 0,
   totalReceivables: 0,
@@ -42,6 +45,11 @@ const EMPTY_DERIVED: DerivedLedgerState = {
 };
 
 const TENANT_PREF_KEY = 'vibevi_active_tenant_v2';
+
+/** Sinh khóa lưu trữ cục bộ có tiền tố cô lập hoàn toàn giữa vibevidb_prod và vibevidb_demo */
+export function getTenantStorageKey(tenant: DbTenant, key: string): string {
+  return `vibevidb_${tenant}::${key}`;
+}
 
 interface LedgerStoreState {
   tenant: DbTenant;
@@ -63,7 +71,13 @@ interface LedgerStoreState {
 
   // Ledger Entry Mutations (Atomic Dexie Write + Synchronous RAM Read Model Update!)
   addEntry: (entry: LedgerEntry, undoLabel?: string) => Promise<void>;
+  addEntriesBatch: (entries: LedgerEntry[], undoLabel?: string) => Promise<void>;
   updateEntry: (entry: LedgerEntry) => Promise<void>;
+  /** Sửa an toàn trường phi kế toán (note, occurredAt, budgetCycle) cho bút toán hệ thống */
+  updateEntryMetadataOnly: (
+    entryId: string,
+    patch: { note: string; occurredAt: number; budgetCycle: string }
+  ) => Promise<void>;
   softDeleteEntry: (entryId: string) => Promise<LedgerEntry | undefined>;
   restoreEntry: (entryId: string) => Promise<void>;
 
@@ -104,15 +118,15 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
     recurringBills: [],
     quickTemplates: [],
     nlpMemory: [],
-    settings: DEFAULT_USER_SETTINGS,
+    settings: { ...DEFAULT_USER_SETTINGS },
     derived: EMPTY_DERIVED,
     undoStack: [],
 
     hydrate: async (tenantOverride) => {
       const savedTenant =
         tenantOverride ??
-        ((typeof localStorage !== 'undefined' &&
-          localStorage.getItem(TENANT_PREF_KEY) === 'demo')
+        (typeof localStorage !== 'undefined' &&
+        localStorage.getItem(TENANT_PREF_KEY) === 'demo'
           ? 'demo'
           : 'prod');
 
@@ -121,7 +135,6 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
       }
       await ensureTenantInitialized(savedTenant);
 
-      // Nếu người dùng đang mở demo mà DB demo trống thì nạp sẵn demo
       const db = getTenantDb(savedTenant);
       if (savedTenant === 'demo' && (await db.entries.count()) === 0) {
         await rebuildDemoSandboxDatabase();
@@ -150,7 +163,9 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
         return b.usageCount - a.usageCount;
       });
 
-      const settings = settingsRow ?? DEFAULT_USER_SETTINGS;
+      const settings: UserSettings = settingsRow
+        ? { ...DEFAULT_USER_SETTINGS, ...settingsRow, id: 'default' }
+        : { ...DEFAULT_USER_SETTINGS };
       const derived = recompute(accounts, entries);
 
       set({
@@ -171,6 +186,18 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(TENANT_PREF_KEY, nextTenant);
       }
+      useUIStore.getState().resetEphemeralState();
+      // Reset RAM trước khi nạp tenant mới để tuyệt đối tránh Cross-Tenant Contamination
+      set({
+        accounts: [],
+        entries: [],
+        recurringBills: [],
+        quickTemplates: [],
+        nlpMemory: [],
+        settings: { ...DEFAULT_USER_SETTINGS },
+        derived: EMPTY_DERIVED,
+        undoStack: [],
+      });
       await get().hydrate(nextTenant);
     },
 
@@ -179,6 +206,7 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(TENANT_PREF_KEY, 'demo');
       }
+      useUIStore.getState().resetEphemeralState();
       await get().hydrate('demo');
       return res;
     },
@@ -186,9 +214,13 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
     exitAndDeleteDemo: async () => {
       const demo = getTenantDb('demo');
       await demo.delete();
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(getTenantStorageKey('demo', 'quick_add_draft'));
+      }
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem(TENANT_PREF_KEY, 'prod');
       }
+      useUIStore.getState().resetEphemeralState();
       await get().hydrate('prod');
     },
 
@@ -197,13 +229,11 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
       const { tenant, settings, nlpMemory } = get();
       const db = getTenantDb(tenant);
 
-      // Cập nhật ledgerEpoch nếu đây là giao dịch đầu tiên của sổ
       const nextEpoch =
         settings.ledgerEpoch !== undefined
           ? Math.min(settings.ledgerEpoch, entry.occurredAt)
           : entry.occurredAt;
 
-      // Học từ vựng NLP cá nhân cục bộ (Tầng 4 — Online Personal Learner)
       const nextMemory =
         entry.metadata?.primaryCategoryId && entry.note
           ? recordNlpPersonalMemory({
@@ -251,13 +281,84 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
       });
     },
 
+    addEntriesBatch: async (batchEntries, undoLabel) => {
+      if (batchEntries.length === 0) return;
+      for (const e of batchEntries) assertLedgerEntryInvariant(e);
+
+      const { tenant, settings } = get();
+      const db = getTenantDb(tenant);
+      const minTs = Math.min(...batchEntries.map((e) => e.occurredAt));
+      const nextEpoch =
+        settings.ledgerEpoch !== undefined
+          ? Math.min(settings.ledgerEpoch, minTs)
+          : minTs;
+
+      await db.transaction('rw', [db.entries, db.settings], async () => {
+        await db.entries.bulkPut(batchEntries);
+        if (nextEpoch !== settings.ledgerEpoch) {
+          await db.settings.update('default', { ledgerEpoch: nextEpoch });
+        }
+      });
+
+      set((s) => {
+        const nextEntries = [...batchEntries, ...s.entries].sort(
+          (a, b) => b.occurredAt - a.occurredAt
+        );
+        return {
+          entries: nextEntries,
+          settings: { ...s.settings, ledgerEpoch: nextEpoch },
+          derived: recompute(s.accounts, nextEntries),
+        };
+      });
+
+      const ids = batchEntries.map((e) => e.id);
+      pushUndo({
+        id: uuidv7(),
+        label: undoLabel ?? `Hoàn tác ${batchEntries.length} bút toán đối soát`,
+        undo: async () => {
+          const now = Date.now();
+          const dbUndo = getTenantDb(get().tenant);
+          await dbUndo.transaction('rw', dbUndo.entries, async () => {
+            for (const id of ids) {
+              await dbUndo.entries.update(id, { deletedAt: now, updatedAt: now });
+            }
+          });
+          set((s) => {
+            const idSet = new Set(ids);
+            const nextEntries = s.entries.map((e) =>
+              idSet.has(e.id) ? { ...e, deletedAt: now, updatedAt: now } : e
+            );
+            return {
+              entries: nextEntries,
+              derived: recompute(s.accounts, nextEntries),
+            };
+          });
+        },
+      });
+    },
+
     updateEntry: async (entry) => {
       assertLedgerEntryInvariant(entry);
-      const prev = get().entries.find((e) => e.id === entry.id);
-      const updated: LedgerEntry = { ...entry, updatedAt: Date.now() };
       const db = getTenantDb(get().tenant);
 
-      await db.entries.put(updated);
+      // LỚP PHÒNG THỦ 2 (Domain Repository Hard Guard):
+      // Kiểm tra cả bản ghi trong RAM lẫn DB và cấm tuyệt đối đổi kind vượt ranh giới kế toán!
+      const prevInRam = get().entries.find((e) => e.id === entry.id);
+      const prevInDb = await db.entries.get(entry.id);
+      const prev = prevInDb ?? prevInRam;
+
+      if (prev) {
+        assertValidKindTransition(prev.kind, entry.kind);
+      }
+
+      const updated: LedgerEntry = { ...entry, updatedAt: Date.now() };
+      await db.transaction('rw', db.entries, async () => {
+        const latestDb = await db.entries.get(entry.id);
+        if (latestDb) {
+          assertValidKindTransition(latestDb.kind, updated.kind);
+        }
+        await db.entries.put(updated);
+      });
 
       set((s) => {
         const nextEntries = s.entries
@@ -287,6 +388,19 @@ export const useLedgerStore = create<LedgerStoreState>((set, get) => {
           },
         });
       }
+    },
+
+    updateEntryMetadataOnly: async (entryId, patch) => {
+      const prev = get().entries.find((e) => e.id === entryId);
+      if (!prev) return;
+      const updated: LedgerEntry = {
+        ...prev,
+        note: patch.note.trim(),
+        occurredAt: patch.occurredAt,
+        budgetCycle: patch.budgetCycle,
+        updatedAt: Date.now(),
+      };
+      await get().updateEntry(updated);
     },
 
     softDeleteEntry: async (entryId) => {

@@ -48,6 +48,21 @@ const BackupImportSheetLazy = lazy(() =>
     default: m.BackupImportSheet,
   }))
 );
+const LedgerAuditDetailSheetLazy = lazy(() =>
+  import('@/features/ledger/LedgerAuditDetailSheet').then((m) => ({
+    default: m.LedgerAuditDetailSheet,
+  }))
+);
+const PaydayAllocationSheetLazy = lazy(() =>
+  import('@/features/salaried-tools/PaydayAllocationSheet').then((m) => ({
+    default: m.PaydayAllocationSheet,
+  }))
+);
+const MonthEndCloseSheetLazy = lazy(() =>
+  import('@/features/salaried-tools/MonthEndCloseSheet').then((m) => ({
+    default: m.MonthEndCloseSheet,
+  }))
+);
 
 const TAB_TITLES: Record<AppTabId, { title: string; subtitle: string }> = {
   overview: {
@@ -72,12 +87,15 @@ export function AppShell() {
   const {
     activeTab,
     selectedCycle,
+    inspectingAuditEntry,
     walletManagerOpen,
     wrappedModalOpen,
     aiSheetOpen,
     securitySheetOpen,
     shortcutGuideOpen,
     backupImportOpen,
+    paydayWizardOpen,
+    monthEndCloseOpen,
   } = useUIStore();
 
   // Vùng trễ Hysteresis (>64px thu gọn, <32px mở lại) chống rung giật khi cuộn (trị P1-18!)
@@ -187,6 +205,21 @@ export function AppShell() {
       {wrappedModalOpen && (
         <Suspense fallback={null}>
           <FinanceWrappedModalLazy vm={vm} />
+        </Suspense>
+      )}
+      {inspectingAuditEntry && (
+        <Suspense fallback={null}>
+          <LedgerAuditDetailSheetLazy />
+        </Suspense>
+      )}
+      {paydayWizardOpen && (
+        <Suspense fallback={null}>
+          <PaydayAllocationSheetLazy />
+        </Suspense>
+      )}
+      {monthEndCloseOpen && (
+        <Suspense fallback={null}>
+          <MonthEndCloseSheetLazy />
         </Suspense>
       )}
     </div>

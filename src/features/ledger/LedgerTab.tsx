@@ -185,8 +185,9 @@ export function LedgerTab({ vm }: LedgerTabProps) {
         )}
       </div>
 
-      {/* Bộ lọc Loại + Hành vi + Phạm vi */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      {/* Bộ lọc Loại + Hành vi + Phạm vi (có fade báo hiệu cuộn ngang bên phải) */}
+      <div className="relative">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6">
         <button
           type="button"
           onClick={() =>
@@ -245,6 +246,8 @@ export function LedgerTab({ vm }: LedgerTabProps) {
             </option>
           ))}
         </select>
+        </div>
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-app-bg to-transparent" />
       </div>
 
       {/* Dải tổng hợp */}

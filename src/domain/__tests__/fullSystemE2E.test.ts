@@ -25,19 +25,26 @@ import {
   buildDebtSettleEntry,
   buildExpenseEntry,
   buildIncomeEntry,
+  buildMultiCategoryExpenseEntry,
+  buildPaydayAllocationEntry,
   buildRefundEntry,
   buildSplitBillEntry,
   buildTransferEntry,
 } from '@/domain/ledger/builders';
 import {
   assertLedgerEntryInvariant,
+  assertValidKindTransition,
   deriveLedgerBalances,
+  LedgerKindMutationError,
 } from '@/domain/ledger/invariants';
-import type {
-  LedgerAccount,
-  LedgerEntry,
-  RecurringBill,
+import {
+  isQuickAddEditableEntry,
+  type LedgerAccount,
+  type LedgerEntry,
+  type RecurringBill,
 } from '@/domain/ledger/types';
+import { generateNicePercentTicks } from '@/features/analytics/SixMonthCashflowChart';
+import { redactMoneyTokensInText } from '@/hooks/useMoney';
 import { parseVietnameseBankNotification } from '@/domain/nlp/bankSmsParser';
 import {
   recordNlpPersonalMemory,
@@ -652,7 +659,7 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
       expect(drinkSlice?.amount).toBe(150_000);
       expect(drinkSlice?.prevAmount).toBe(100_000);
       expect(drinkSlice?.changePct).toBe(50); // +50% so với T11
-      expect(drinkSlice?.budgetUsedPct).toBe(38); // 150k / 400k
+      expect(drinkSlice?.budgetUsedPct).toBe(25); // 150k / 600k (ngân sách Cà phê & Đồ uống người đi làm)
 
       const sixCycle = buildSixCycleCashflow({
         cycleKey: '2026-12',
@@ -831,14 +838,31 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
   // 5. BANK SMS PARSER (ALL 6 BANKS), PERSONAL LEARNER DECAY, CALCULATOR & VIETQR
   // =========================================================================
   describe('5. Bank SMS (6 Banks), Time-Decayed Memory, Calculator & EMVCo VietQR', () => {
-    it('bóc tách đủ 6 định dạng thông báo VN: VCB, MB, TCB, BIDV, TPB, MoMo', () => {
+    it('bóc tách đủ 8 định dạng thông báo VN: VietinBank, Agribank, VCB, MB, TCB, BIDV, TPB, MoMo', () => {
       const samples = [
+        {
+          raw: 'VietinBank iPay: TK 105xxx GD: +15,000,000VND. ND: TRA LUONG THANG 12',
+          bank: 'VietinBank',
+          kind: 'income',
+          amount: 15_000_000,
+          cat: 'cat_parttime',
+          wallet: 'wallet_vtb',
+        },
+        {
+          raw: 'Agribank Plus: TK 310xxx -800,000VND luc 09:15. ND: DONG TIEN DIEN THANG 12',
+          bank: 'Agribank',
+          kind: 'expense',
+          amount: 800_000,
+          cat: 'cat_housing',
+          wallet: 'wallet_agb',
+        },
         {
           raw: 'SD TK 1029384756 -45,000VND luc 12:30. ND: HIGHLANDS COFFEE',
           bank: 'Vietcombank',
           kind: 'expense',
           amount: 45_000,
           cat: 'cat_drink',
+          wallet: 'wallet_vcb',
         },
         {
           raw: 'TK 098xxx|GD: +2,500,000VND 05/12|ND: LUONG GIA SU',
@@ -846,6 +870,7 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
           kind: 'income',
           amount: 2_500_000,
           cat: 'cat_parttime',
+          wallet: 'wallet_mb',
         },
         {
           raw: 'Techcombank: So tien GD -120,000VND. Noi dung: SHOPEE PAY',
@@ -874,6 +899,7 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
           kind: 'expense',
           amount: 35_000,
           cat: 'cat_food',
+          wallet: 'wallet_momo',
         },
       ];
 
@@ -884,6 +910,7 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
         expect(res?.kind).toBe(s.kind);
         expect(res?.amount).toBe(s.amount);
         expect(res?.categoryAccountId).toBe(s.cat);
+        if (s.wallet) expect(res?.walletAccountId).toBe(s.wallet);
       }
 
       expect(parseVietnameseBankNotification('abc', accounts)).toBeNull();
@@ -1068,26 +1095,20 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
       expect(h1.length).toBeGreaterThanOrEqual(16);
     });
 
-    /**
-     * PHÁT HIỆN LỖI P0 THỰC TẾ KHI CHẠY E2E:
-     * `prepareVerifiedBackupFile()` băm SHA-256 trên `JSON.stringify(dataPayload)` (thứ tự key gốc: icon -> color),
-     * nhưng `stageBackupImport()` lại gọi `BackupDocumentSchema.parse(parsedJson)` TRƯỚC rồi mới băm lại
-     * `JSON.stringify(doc.data)` (Zod sắp lại key theo thứ tự schema: color -> icon) -> SHA-256 LUÔN LỆCH!
-     * Hệ quả: 100% file sao lưu mã hóa AES-256 (.enc.json) hiện tại sẽ bị chặn khi khôi phục!
-     */
-    it.fails(
-      '[P0 BUG PHÁT HIỆN] prepareVerifiedBackupFile (.enc.json + SHA-256) -> stageBackupImport round-trip bị lệch SHA-256 do Zod sắp xếp lại thứ tự key',
+    it(
+      'Verify-Then-Parse + AES-GCM AAD (.enc.json) PASS 100% kể cả khi đảo key & thêm trường lạ, đồng thời chặn sửa header AAD',
       async () => {
         const ts = new Date('2026-12-05T11:00:00+07:00').getTime();
         const e1 = buildExpenseEntry({
           amount: 49_000,
-          walletAccountId: 'wallet_vcb',
+          walletAccountId: 'wallet_vtb',
           categoryAccountId: 'cat_drink',
           occurredAt: ts,
           budgetCycle: '2026-12',
           note: 'Highlands',
         });
 
+        // 1) Export mã hóa AES-256 + AAD -> Import -> DeepEqual & checksumVerified === true
         const encFile = await prepareVerifiedBackupFile(
           {
             accounts,
@@ -1106,28 +1127,211 @@ describe('VibeVí v2.0 — Full-System E2E & Regression Test Suite', () => {
           passphrase: 'VibeVi#13',
           existingEntries: [],
         });
+        expect(staged.wasEncrypted).toBe(true);
         expect(staged.checksumVerified).toBe(true);
-        expect(staged.incomingEntries).toBe(1);
+        expect(staged.data.entries).toEqual([e1]);
+
+        // 2) Sửa siêu dữ liệu tiêu đề AAD (VD: đổi formatVersion hoặc iterations) -> AES-GCM phải chặn ngay!
+        const parsedEnv = JSON.parse(encText) as Record<string, unknown>;
+        const tamperedHeader = JSON.stringify({
+          ...parsedEnv,
+          formatVersion: 99,
+        });
+        await expect(
+          stageBackupImport({
+            rawText: tamperedHeader,
+            passphrase: 'VibeVi#13',
+            existingEntries: [],
+          })
+        ).rejects.toThrow();
+
+        // 3) Schema Evolution Test: xáo trộn thứ tự key ngẫu nhiên + chèn trường tương lai v3
+        const shuffledAcc = accounts.map((a) => ({
+          futureFieldV3: 'ok',
+          archivedAt: a.archivedAt,
+          icon: a.icon,
+          color: a.color,
+          type: a.type,
+          name: a.name,
+          id: a.id,
+          createdAt: a.createdAt,
+        }));
+        const rawEvolutionPayload = JSON.stringify({
+          settings: { userName: 'Tuấn Anh', futureThemeV3: 'aurora' },
+          nlpMemory: [],
+          quickTemplates: [],
+          recurringBills: [],
+          entries: [e1],
+          accounts: shuffledAcc,
+        });
+        const evoHash = await computeSha256Hex(rawEvolutionPayload);
+        const evoDoc = JSON.stringify({
+          app: 'vibevi-shadow-ledger',
+          schemaVersion: 2,
+          formatVersion: 2,
+          exportedAt: ts,
+          payloadRaw: rawEvolutionPayload,
+          checksumSha256: evoHash,
+        });
+        const encEvo = await encryptWithPassphrase(evoDoc, 'EvoPass@2026');
+        const stagedEvo = await stageBackupImport({
+          rawText: JSON.stringify(encEvo),
+          passphrase: 'EvoPass@2026',
+          existingEntries: [],
+        });
+        expect(stagedEvo.checksumVerified).toBe(true);
+        expect(stagedEvo.data.entries).toEqual([e1]);
+
+        // 4) Sửa 1 byte trong payloadRaw của file plain -> Verify-Then-Parse phải chặn SHA-256 TRƯỚC JSON.parse!
+        const tamperedPlain = evoDoc.replace('Highlands', 'Highlandz');
+        await expect(
+          stageBackupImport({ rawText: tamperedPlain, existingEntries: [] })
+        ).rejects.toThrow(/SHA-256/i);
       },
-      15_000
+      20_000
     );
 
-    /**
-     * PHÁT HIỆN LỖI UX (P2) THỰC TẾ KHI CHẠY LIVE QA:
-     * `vietnameseNlp.ts:546` chỉ cắt từ nối cuối chuỗi 1 lần duy nhất -> "nạp ví 500k từ vcb sang momo"
-     * để sót chữ "từ" ở cuối thành ghi chú "Nạp ví từ" thay vì "Nạp ví".
-     */
-    it.fails(
-      '[P2 BUG PHÁT HIỆN] NLP chuyển khoản "nạp ví 500k từ vcb sang momo" hiện để sót từ nối "từ" trong ghi chú',
-      () => {
-        const res = parseVietnameseLedgerInput({
-          rawInput: 'nạp ví 500k từ vcb sang momo',
-          accounts,
-          now: new Date('2026-12-05T14:00:00+07:00'),
-        });
-        expect(res.kind).toBe('transfer');
-        expect(res.note).toBe('Nạp ví');
-      }
-    );
+    it('NLP Span Consumption xử lý chuẩn VietinBank, Agribank, "Nạp ví" không dư chữ "từ" & bảo toàn "Mua sách từ điển"', () => {
+      const fixedNow = new Date('2026-12-05T14:00:00+07:00');
+
+      const rTransfer1 = parseVietnameseLedgerInput({
+        rawInput: 'nạp ví 500k từ vcb sang momo',
+        accounts,
+        now: fixedNow,
+      });
+      expect(rTransfer1.kind).toBe('transfer');
+      expect(rTransfer1.note).toBe('Nạp ví');
+
+      const rTransferVtbAgb = parseVietnameseLedgerInput({
+        rawInput: 'chuyển 3tr từ vietin sang agri',
+        accounts,
+        now: fixedNow,
+      });
+      expect(rTransferVtbAgb.kind).toBe('transfer');
+      expect(rTransferVtbAgb.amount).toBe(3_000_000);
+      expect(rTransferVtbAgb.walletAccountId).toBe('wallet_vtb');
+      expect(rTransferVtbAgb.toWalletAccountId).toBe('wallet_agb');
+
+      const rSalaryVtb = parseVietnameseLedgerInput({
+        rawInput: 'nhận lương 15tr vietinbank',
+        accounts,
+        now: fixedNow,
+      });
+      expect(rSalaryVtb.kind).toBe('income');
+      expect(rSalaryVtb.amount).toBe(15_000_000);
+      expect(rSalaryVtb.walletAccountId).toBe('wallet_vtb');
+      expect(rSalaryVtb.categoryAccountId).toBe('cat_parttime');
+
+      const rLunchAgri = parseVietnameseLedgerInput({
+        rawInput: 'ăn trưa 45k agri',
+        accounts,
+        now: fixedNow,
+      });
+      expect(rLunchAgri.kind).toBe('expense');
+      expect(rLunchAgri.amount).toBe(45_000);
+      expect(rLunchAgri.walletAccountId).toBe('wallet_agb');
+      expect(rLunchAgri.categoryAccountId).toBe('cat_food');
+
+      // Không được ăn nhầm chữ "từ" trong ghi chú thật!
+      const rDict = parseVietnameseLedgerInput({
+        rawInput: 'mua sách từ điển 120k vietinbank',
+        accounts,
+        now: fixedNow,
+      });
+      expect(rDict.kind).toBe('expense');
+      expect(rDict.walletAccountId).toBe('wallet_vtb');
+      expect(rDict.note).toBe('Mua sách từ điển');
+    });
+
+    it('Phòng thủ 3 lớp (LedgerKindMutationError), Payday Allocation, Split Expense, SafeToSpend UNINITIALIZED & Privacy Redaction', () => {
+      const ts = new Date('2026-12-05T10:00:00+07:00').getTime();
+
+      // 1) Phòng thủ đột biến kind
+      expect(() => assertValidKindTransition('debt_issue', 'expense')).toThrow(
+        LedgerKindMutationError
+      );
+      expect(() => assertValidKindTransition('adjustment', 'expense')).toThrow(
+        LedgerKindMutationError
+      );
+      expect(() => assertValidKindTransition('debt_issue', 'adjustment')).toThrow(
+        LedgerKindMutationError
+      );
+      expect(() => assertValidKindTransition('expense', 'refund')).not.toThrow();
+
+      // 2) Phân bổ lương 1 chạm (15tr vào VietinBank -> Hũ + Agribank) trong 1 LedgerEntry cân bằng
+      const payday = buildPaydayAllocationEntry({
+        totalSalary: 15_000_000,
+        incomeCategoryAccountId: 'cat_parttime',
+        primaryWalletAccountId: 'wallet_vtb',
+        allocations: [
+          { targetAccountId: 'env_emergency', amount: 3_000_000 },
+          { targetAccountId: 'wallet_agb', amount: 4_500_000 },
+        ],
+        occurredAt: ts,
+        budgetCycle: '2026-12',
+        note: 'Lương T12 VietinBank',
+      });
+      expect(payday.postings).toHaveLength(4);
+      expect(isQuickAddEditableEntry(payday)).toBe(false); // Đa ví -> mở Audit Detail Sheet!
+
+      // 3) Tách nhiều danh mục (Siêu thị 450k -> 3 mục)
+      const splitExp = buildMultiCategoryExpenseEntry({
+        walletAccountId: 'wallet_agb',
+        splits: [
+          { categoryAccountId: 'cat_food', amount: 250_000 },
+          { categoryAccountId: 'cat_shopping', amount: 140_000 },
+          { categoryAccountId: 'cat_health', amount: 60_000 },
+        ],
+        occurredAt: ts + 1000,
+        budgetCycle: '2026-12',
+        note: 'WinMart',
+      });
+      expect(isQuickAddEditableEntry(splitExp)).toBe(true);
+      const derived = deriveLedgerBalances(accounts, [payday, splitExp]);
+      expect(derived.accountingBalanceCheck).toBe(0);
+      expect(derived.walletAvailableTotals.get('wallet_vtb')).toBe(7_500_000);
+      expect(derived.walletAvailableTotals.get('wallet_agb')).toBe(4_050_000);
+      expect(derived.accountBalances.get('env_emergency')).toBe(3_000_000);
+
+      // 4) Safe-to-Spend UNINITIALIZED khi sổ 0đ & Cash-Bounded khi tiền mặt < ngân sách
+      const win = resolveBudgetCycleWindow({
+        cycleKey: '2026-12',
+        anchorDay: 1,
+        now: new Date('2026-12-05T10:00:00+07:00'),
+      });
+      const uninit = calculateCycleSafeToSpend({
+        monthlyBudget: 8_500_000,
+        entries: [],
+        recurringBills: [],
+        accountMap,
+        cycleWindow: win,
+        liquidUnallocatedCash: 0,
+        totalActiveEntriesCount: 0,
+      });
+      expect(uninit.status).toBe('uninitialized');
+      expect(uninit.isUninitialized).toBe(true);
+      expect(uninit.remainingToday).toBe(0);
+
+      const cashCapped = calculateCycleSafeToSpend({
+        monthlyBudget: 10_000_000,
+        entries: [splitExp],
+        recurringBills: [],
+        accountMap,
+        cycleWindow: win,
+        liquidUnallocatedCash: 1_350_000, // Thấp hơn nhiều so với ngân sách 10tr!
+        totalActiveEntriesCount: 1,
+        now: new Date('2026-12-06T10:00:00+07:00'),
+      });
+      expect(cashCapped.isCashConstrained).toBe(true);
+      expect(cashCapped.dailyAllowance).toBeLessThanOrEqual(60_000);
+
+      // 5) Che số tiền trong ghi chú tự do & trục phần trăm động
+      expect(redactMoneyTokensInText('Trả trước 50k và 1.5tr tiền nhà')).toBe(
+        'Trả trước ••• và ••• tiền nhà'
+      );
+      const niceAxis = generateNicePercentTicks(-75, 40);
+      expect(niceAxis.domain[0]).toBe(-100);
+      expect(niceAxis.ticks).toEqual([-100, -50, 0, 50]);
+    });
   });
 });

@@ -52,6 +52,7 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
         cycleWindow,
         prevCycleWindow,
         monthlyBudget: settings.monthlyBudget,
+        plannedFixedBudget: vm.plannedFixedBudget,
         excludeFixed,
       }),
     [
@@ -60,6 +61,7 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
       cycleWindow,
       prevCycleWindow,
       settings.monthlyBudget,
+      vm.plannedFixedBudget,
       excludeFixed,
     ]
   );
@@ -203,6 +205,7 @@ export function AnalyticsTab({ vm }: AnalyticsTabProps) {
           <CumulativeBurnChart
             data={burnData}
             monthlyBudget={settings.monthlyBudget}
+            plannedFixedBudget={vm.plannedFixedBudget}
             excludeFixed={excludeFixed}
           />
         </WidgetErrorBoundary>

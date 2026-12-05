@@ -3,6 +3,7 @@ import {
   Archive,
   ArrowsLeftRight,
   Check,
+  CreditCard,
   Plus,
   Scales,
   Tag,
@@ -17,7 +18,10 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { VIETNAM_BANK_REGISTRY } from '@/db/v2/presets';
 import { resolveCycleKeyForDate } from '@/domain/finance/budgetCycle';
-import { buildAdjustmentEntry } from '@/domain/ledger/builders';
+import {
+  buildAdjustmentEntry,
+  buildTransferEntry,
+} from '@/domain/ledger/builders';
 import type { LedgerAccount } from '@/domain/ledger/types';
 import { uuidv7 } from '@/domain/ledger/uuidv7';
 import { useMoney } from '@/hooks/useMoney';
@@ -25,7 +29,13 @@ import { useLedgerStore } from '@/stores/useLedgerStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { cn } from '@/lib/utils';
 
-type PanelMode = 'wallets' | 'categories' | 'reconcile' | 'create_wallet' | 'create_category';
+type PanelMode =
+  | 'wallets'
+  | 'categories'
+  | 'reconcile'
+  | 'settle_credit'
+  | 'create_wallet'
+  | 'create_category';
 
 export function WalletManagerSheet() {
   const portalContainer = usePortalContainer();
@@ -41,10 +51,13 @@ export function WalletManagerSheet() {
   const [mode, setMode] = useState<PanelMode>('wallets');
   const [selectedWallet, setSelectedWallet] = useState<LedgerAccount | null>(null);
   const [actualBankBalanceStr, setActualBankBalanceStr] = useState('');
+  const [statementBalInput, setStatementBalInput] = useState('');
+  const [payAmountInput, setPayAmountInput] = useState('');
+  const [paySourceWalletId, setPaySourceWalletId] = useState('wallet_vtb');
 
   // Form tạo ví
-  const [presetCode, setPresetCode] = useState('TCB');
-  const [walletName, setWalletName] = useState('Techcombank');
+  const [presetCode, setPresetCode] = useState('VTB');
+  const [walletName, setWalletName] = useState('VietinBank');
   const [openingBalStr, setOpeningBalStr] = useState('0');
   const [creditLimitStr, setCreditLimitStr] = useState('3000000');
   const [statementDayStr, setStatementDayStr] = useState('10');
@@ -95,6 +108,45 @@ export function WalletManagerSheet() {
     await addEntry(entry, `Hoàn tác đối soát ${selectedWallet.name}`);
     toast.success(
       `Đã tạo bút toán đối soát ${formatMoney(diff, { showSign: true })} — khớp 100%!`
+    );
+    setMode('wallets');
+  };
+
+  const handleSaveStatementBalance = async () => {
+    if (!selectedWallet) return;
+    const stmt = Math.max(0, Math.round(Number(statementBalInput) || 0));
+    await saveAccount({ ...selectedWallet, statementBalance: stmt });
+    setSelectedWallet({ ...selectedWallet, statementBalance: stmt });
+    setPayAmountInput(String(stmt));
+    toast.success(`Đã cập nhật dư nợ sao kê đến hạn: ${formatMoney(stmt)}`);
+  };
+
+  const handleSettleCredit = async () => {
+    if (!selectedWallet) return;
+    const payAmt = Math.round(Number(payAmountInput) || 0);
+    if (payAmt <= 0) {
+      toast.error('Nhập số tiền thanh toán thẻ > 0đ');
+      return;
+    }
+    const nowTs = Date.now();
+    const cycle = resolveCycleKeyForDate(nowTs, settings.cycleAnchorDay);
+    const entry = buildTransferEntry({
+      amount: payAmt,
+      fromAccountId: paySourceWalletId,
+      toAccountId: selectedWallet.id,
+      occurredAt: nowTs,
+      budgetCycle: cycle,
+      note: `Tất toán ${selectedWallet.name}`,
+      tags: ['#tatToanThe'],
+    });
+    await addEntry(entry, `Hoàn tác tất toán ${selectedWallet.name}`);
+
+    const prevStmt = selectedWallet.statementBalance ?? 0;
+    const nextStmt = Math.max(0, prevStmt - payAmt);
+    await saveAccount({ ...selectedWallet, statementBalance: nextStmt });
+
+    toast.success(
+      `Đã tất toán ${formatMoney(payAmt)} vào ${selectedWallet.name}!`
     );
     setMode('wallets');
   };
@@ -194,6 +246,7 @@ export function WalletManagerSheet() {
               {mode === 'wallets' && 'Ví, Ngân hàng & Đối soát'}
               {mode === 'categories' && 'Danh mục & Ngân sách con'}
               {mode === 'reconcile' && 'Đối soát số dư thực tế'}
+              {mode === 'settle_credit' && 'Sao kê & Tất toán Thẻ'}
               {mode === 'create_wallet' && 'Thêm Ví / Ngân hàng VN'}
               {mode === 'create_category' && 'Thêm Danh mục mới'}
             </Drawer.Title>
@@ -202,6 +255,7 @@ export function WalletManagerSheet() {
             </Drawer.Description>
             <button
               type="button"
+              aria-label="Đóng"
               onClick={() =>
                 mode === 'wallets' || mode === 'categories'
                   ? setWalletManagerOpen(false)
@@ -297,7 +351,7 @@ export function WalletManagerSheet() {
                                 {lockedInEnvelopes > 0
                                   ? `Tổng App NH: ${formatMoney(bankTotal, { compact: true })} (Hũ: ${formatMoney(lockedInEnvelopes, { compact: true })})`
                                   : w.walletSubType === 'credit'
-                                    ? `Sao kê ngày ${w.statementDay ?? 10} • HM ${formatMoney(w.creditLimit ?? 0, { compact: true })}`
+                                    ? `Sao kê N.${w.statementDay ?? 10}: ${formatMoney(w.statementBalance ?? 0, { compact: true })} • Hiện tại: ${formatMoney(Math.abs(Math.min(0, freeBal)), { compact: true })}`
                                     : 'Khả dụng toàn phần'}
                               </p>
                             </div>
@@ -312,6 +366,35 @@ export function WalletManagerSheet() {
                               )}
                             />
                             <div className="flex items-center justify-end gap-2 mt-0.5">
+                              {!isArchived && w.walletSubType === 'credit' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const curDebt = Math.abs(Math.min(0, freeBal));
+                                    const stmt = w.statementBalance ?? 0;
+                                    setSelectedWallet(w);
+                                    setStatementBalInput(String(stmt));
+                                    setPayAmountInput(String(stmt > 0 ? stmt : curDebt));
+                                    const defaultSrc =
+                                      wallets.find(
+                                        (x) =>
+                                          x.id === 'wallet_vtb' && x.archivedAt === null
+                                      )?.id ??
+                                      wallets.find(
+                                        (x) =>
+                                          x.walletSubType !== 'credit' &&
+                                          x.archivedAt === null
+                                      )?.id ??
+                                      'wallet_vtb';
+                                    setPaySourceWalletId(defaultSrc);
+                                    setMode('settle_credit');
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-tone-indigo cursor-pointer"
+                                >
+                                  <CreditCard size={12} weight="bold" />
+                                  Tất toán
+                                </button>
+                              )}
                               {!isArchived && (
                                 <button
                                   type="button"
@@ -398,6 +481,133 @@ export function WalletManagerSheet() {
                   })}
                 </div>
               </>
+            )}
+
+            {mode === 'settle_credit' && selectedWallet && (
+              <div className="space-y-4">
+                <Card className="p-4 bg-elevated-bg space-y-2 text-xs">
+                  <p className="font-extrabold text-text-main">
+                    {selectedWallet.icon} {selectedWallet.name}
+                  </p>
+                  <div className="flex justify-between">
+                    <span className="text-text-sub">
+                      Dư nợ sao kê đến hạn (ngày {selectedWallet.statementDay ?? 10}):
+                    </span>
+                    <MoneyDisplay
+                      amount={selectedWallet.statementBalance ?? 0}
+                      className="font-extrabold text-tone-amber"
+                    />
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-text-sub">Tổng dư nợ hiện tại (Current):</span>
+                    <MoneyDisplay
+                      amount={Math.abs(
+                        Math.min(0, derived.walletAvailableTotals.get(selectedWallet.id) ?? 0)
+                      )}
+                      className="font-extrabold text-tone-rose"
+                    />
+                  </div>
+                </Card>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-text-sub block">
+                    Cập nhật Dư nợ Sao kê chốt kỳ (nếu vừa có bảng sao kê mới):
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={statementBalInput}
+                      onChange={(e) => setStatementBalInput(e.target.value)}
+                      className="flex-1 min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 font-bold tabular-money text-text-main"
+                    />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void handleSaveStatementBalance()}
+                    >
+                      Chốt sao kê
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-subtle-border">
+                  <label className="text-xs font-bold text-text-main block">
+                    Thanh toán dư nợ từ tài khoản ngân hàng:
+                  </label>
+                  <select
+                    value={paySourceWalletId}
+                    onChange={(e) => setPaySourceWalletId(e.target.value)}
+                    className="w-full min-h-[42px] rounded-xl bg-elevated-bg border border-subtle-border px-3 text-sm font-bold text-text-main"
+                  >
+                    {wallets
+                      .filter(
+                        (w) =>
+                          w.archivedAt === null &&
+                          w.id !== selectedWallet.id &&
+                          w.walletSubType !== 'credit'
+                      )
+                      .map((w) => (
+                        <option key={w.id} value={w.id}>
+                          {w.icon} {w.name}
+                        </option>
+                      ))}
+                  </select>
+
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={payAmountInput}
+                    onChange={(e) => setPayAmountInput(e.target.value)}
+                    placeholder="Số tiền thanh toán (VND)"
+                    className="w-full min-h-[46px] rounded-2xl bg-elevated-bg border border-subtle-border px-4 text-lg font-extrabold tabular-money text-text-main"
+                  />
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPayAmountInput(
+                          String(selectedWallet.statementBalance ?? 0)
+                        )
+                      }
+                      className="py-1.5 rounded-xl bg-amber-500/12 border border-amber-500/30 text-[11px] font-bold text-tone-amber cursor-pointer"
+                    >
+                      Trả đủ Sao kê
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPayAmountInput(
+                          String(
+                            Math.abs(
+                              Math.min(
+                                0,
+                                derived.walletAvailableTotals.get(
+                                  selectedWallet.id
+                                ) ?? 0
+                              )
+                            )
+                          )
+                        )
+                      }
+                      className="py-1.5 rounded-xl bg-rose-500/12 border border-rose-500/30 text-[11px] font-bold text-tone-rose cursor-pointer"
+                    >
+                      Trả hết Hiện tại
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button variant="secondary" onClick={() => setMode('wallets')}>
+                    Hủy
+                  </Button>
+                  <Button onClick={() => void handleSettleCredit()}>
+                    <Check size={16} weight="bold" />
+                    Tất toán ngay
+                  </Button>
+                </div>
+              </div>
             )}
 
             {mode === 'reconcile' && selectedWallet && (

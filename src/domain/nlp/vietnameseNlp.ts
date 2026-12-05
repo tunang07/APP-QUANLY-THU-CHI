@@ -277,7 +277,8 @@ export function parseVietnameseLedgerInput(params: {
 
   const foundWallets: Array<{
     accountId: string;
-    tokenIdx: number;
+    tokenStartIdx: number;
+    tokenEndIdx: number;
     charStart: number;
     charEnd: number;
   }> = [];
@@ -287,14 +288,15 @@ export function parseVietnameseLedgerInput(params: {
     if (hit && !foundWallets.some((f) => f.accountId === wa.accountId)) {
       foundWallets.push({
         accountId: wa.accountId,
-        tokenIdx: hit.tokenStartIdx,
+        tokenStartIdx: hit.tokenStartIdx,
+        tokenEndIdx: hit.tokenEndIdx,
         charStart: hit.charStart,
         charEnd: hit.charEnd,
       });
       markConsumed(consumed, hit.charStart, hit.charEnd);
     }
   }
-  foundWallets.sort((a, b) => a.tokenIdx - b.tokenIdx);
+  foundWallets.sort((a, b) => a.tokenStartIdx - b.tokenStartIdx);
 
   // Kiểm tra ngữ pháp chuyển khoản rõ ràng: có từ nối sang/qua/về/vào/-> giữa 2 ví
   const transferConnectorRegex =
@@ -306,8 +308,30 @@ export function parseVietnameseLedgerInput(params: {
     kind = 'transfer';
     walletAccountId = foundWallets[0].accountId;
     toWalletAccountId = foundWallets[1].accountId;
+
+    // Mở rộng Span Consumption Tầng 2 (trị P2-2 mà KHÔNG ăn nhầm "Mua sách từ điển"!):
+    // Tiêu thụ trọn giới từ cầu nối "từ" đứng ngay trước <VíA> và "sang|qua|về|vào|->" nằm giữa <VíA> và <VíB>
+    const w0 = foundWallets[0];
+    const w1 = foundWallets[1];
+    const prevBeforeW0 = tokens[w0.tokenStartIdx - 1];
+    if (prevBeforeW0 && (prevBeforeW0.ascii === 'tu' || prevBeforeW0.ascii === 'bang')) {
+      markConsumed(consumed, prevBeforeW0.start, prevBeforeW0.end);
+    }
+    const bridgeSet = new Set(['sang', 'qua', 've', 'vao', 'den', 'toi', '->', '→']);
+    for (let idx = w0.tokenEndIdx + 1; idx < w1.tokenStartIdx; idx++) {
+      if (bridgeSet.has(tokens[idx].ascii) || bridgeSet.has(tokens[idx].raw)) {
+        markConsumed(consumed, tokens[idx].start, tokens[idx].end);
+      }
+    }
   } else if (foundWallets.length >= 1) {
     walletAccountId = foundWallets[0].accountId;
+    const prevBeforeW0 = tokens[foundWallets[0].tokenStartIdx - 1];
+    if (
+      prevBeforeW0 &&
+      (prevBeforeW0.ascii === 'bang' || prevBeforeW0.ascii === 'qua')
+    ) {
+      markConsumed(consumed, prevBeforeW0.start, prevBeforeW0.end);
+    }
   }
 
   // Kiểm tra Hoàn tiền (Refund)
@@ -534,23 +558,25 @@ export function parseVietnameseLedgerInput(params: {
     }
   }
 
-  // Dựng ghi chú sạch từ các phần chưa bị tiêu thụ (giữ nguyên dấu tiếng Việt đẹp)
+  // Dựng ghi chú sạch từ các phần chưa bị tiêu thụ (giữ nguyên dấu tiếng Việt, KHÔNG dùng regex cắt giới từ hậu kỳ!)
   const noteParts: string[] = [];
   for (const tok of tokens) {
     if (!isRangeConsumed(consumed, tok.start, tok.end)) {
       noteParts.push(tok.raw);
     }
   }
-  let cleanNote = noteParts
-    .join(' ')
-    .replace(/\b(?:bằng|qua|từ|sang|về|vào)\s*$/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  let cleanNote = noteParts.join(' ').replace(/\s+/g, ' ').trim();
 
-  if (cleanNote) {
+  if (
+    kind === 'transfer' &&
+    (!cleanNote || /^(?:chuyển|chuyen|chuyển tiền|chuyen tien)$/i.test(cleanNote))
+  ) {
+    const fromName = activeWallets.find((w) => w.id === walletAccountId)?.name;
+    const toName = activeWallets.find((w) => w.id === toWalletAccountId)?.name;
+    cleanNote =
+      fromName && toName ? `Chuyển ${fromName} → ${toName}` : 'Chuyển tiền nội bộ';
+  } else if (cleanNote) {
     cleanNote = cleanNote.charAt(0).toUpperCase() + cleanNote.slice(1);
-  } else if (kind === 'transfer') {
-    cleanNote = 'Chuyển tiền nội bộ';
   } else if (categoryAccountId) {
     cleanNote =
       activeCategories.find((c) => c.id === categoryAccountId)?.name ?? '';

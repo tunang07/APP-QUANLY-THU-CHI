@@ -14,6 +14,7 @@ import { WalletBadge } from '@/components/shared/WalletBadge';
 import { getEntryPrimaryAmount } from '@/domain/finance/cycleAnalytics';
 import type { LedgerAccount, LedgerEntry } from '@/domain/ledger/types';
 import { useHaptics } from '@/hooks/useHaptics';
+import { useMoney } from '@/hooks/useMoney';
 import { formatTimeShort } from '@/lib/finance/dateUtils';
 import { cn } from '@/lib/utils';
 
@@ -39,6 +40,7 @@ export function SwipeableLedgerRow({
   const controls = useAnimation();
   const [actionsOpen, setActionsOpen] = useState(false);
   const { triggerLight } = useHaptics();
+  const { maskNote } = useMoney();
 
   const closeRow = () => {
     setActionsOpen(false);
@@ -90,11 +92,17 @@ export function SwipeableLedgerRow({
           ? 'Sổ nợ'
           : entry.kind === 'debt_settle'
             ? 'Thu/Trả nợ'
-            : entry.behavior === 'fixed'
-              ? 'Cố định'
-              : entry.behavior === 'irregular'
-                ? 'Đột xuất'
-                : undefined;
+            : entry.metadata?.isPaydayAllocation ||
+                (entry.kind === 'income' && entry.postings.length > 2)
+              ? 'Phân bổ lương'
+              : entry.metadata?.isSplitExpense ||
+                  (entry.kind === 'expense' && entry.postings.length > 2)
+                ? `Tách ${entry.postings.length - 1} mục`
+                : entry.behavior === 'fixed'
+                  ? 'Cố định'
+                  : entry.behavior === 'irregular'
+                    ? 'Đột xuất'
+                    : undefined;
 
   return (
     <div className="relative overflow-hidden bg-card-bg">
@@ -175,7 +183,7 @@ export function SwipeableLedgerRow({
 
           <div className="min-w-0">
             <p className="text-sm font-semibold text-text-main truncate">
-              {entry.note || category?.name || 'Giao dịch sổ cái'}
+              {maskNote(entry.note || category?.name || 'Giao dịch sổ cái')}
             </p>
             <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
               {wallet && (

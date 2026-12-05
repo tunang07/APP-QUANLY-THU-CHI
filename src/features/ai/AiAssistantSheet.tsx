@@ -153,6 +153,7 @@ export function AiAssistantSheet({ vm }: AiAssistantSheetProps) {
             </Drawer.Description>
             <button
               type="button"
+              aria-label="Đóng"
               onClick={() => setAiSheetOpen(false)}
               className="w-8 h-8 rounded-full bg-elevated-bg flex items-center justify-center text-text-sub cursor-pointer"
             >

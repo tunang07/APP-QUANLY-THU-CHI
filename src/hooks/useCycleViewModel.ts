@@ -85,7 +85,15 @@ export function useCycleViewModel(cycleKey: string) {
       recurringBills,
       accountMap,
       cycleWindow,
+      liquidUnallocatedCash: derived.liquidUnallocatedCash,
+      totalActiveEntriesCount: activeEntries.length,
     });
+
+    const plannedFixedBudget = recurringBills
+      .filter(
+        (b) => b.isActive && b.archivedAt === null && b.behavior === 'fixed'
+      )
+      .reduce((sum, b) => sum + b.amount, 0);
 
     const zeroSpendAndHeatmap = buildCycleZeroSpendAndHeatmap({
       entries: activeEntries,
@@ -157,6 +165,7 @@ export function useCycleViewModel(cycleKey: string) {
       prevCycleKey,
       totals,
       safeToSpend,
+      plannedFixedBudget,
       zeroSpendDays: zeroSpendAndHeatmap.zeroSpendDays,
       longestZeroStreak: zeroSpendAndHeatmap.longestZeroStreak,
       peakDiscretionaryDay: zeroSpendAndHeatmap.peakSpendDay,

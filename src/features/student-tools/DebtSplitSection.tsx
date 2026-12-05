@@ -479,6 +479,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
               </Drawer.Description>
               <button
                 type="button"
+                aria-label="Đóng"
                 onClick={() => setQrTarget(null)}
                 className="w-8 h-8 rounded-full bg-elevated-bg flex items-center justify-center text-text-sub cursor-pointer"
               >
@@ -645,6 +646,7 @@ export function DebtSplitSection({ vm }: DebtSplitSectionProps) {
               </Drawer.Description>
               <button
                 type="button"
+                aria-label="Đóng"
                 onClick={() => setSplitSheetOpen(false)}
                 className="w-8 h-8 rounded-full bg-elevated-bg flex items-center justify-center text-text-sub cursor-pointer"
               >

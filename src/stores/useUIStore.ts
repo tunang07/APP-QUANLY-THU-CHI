@@ -1,5 +1,10 @@
 import { create } from 'zustand';
-import type { EntryKind, LedgerEntry } from '@/domain/ledger/types';
+import {
+  isQuickAddEditableEntry,
+  type EntryKind,
+  type LedgerEntry,
+  type QuickAddLedgerEntry,
+} from '@/domain/ledger/types';
 import { getCurrentMonthKey } from '@/lib/finance/dateUtils';
 
 export type AppTabId = 'overview' | 'ledger' | 'analytics' | 'hub';
@@ -20,7 +25,10 @@ interface UIState {
 
   quickAddOpen: boolean;
   quickAddPrefill: QuickAddPrefill | null;
-  editingEntry: LedgerEntry | null;
+  /** Lớp phòng thủ 1 (Compile-time): QuickAddSheet CHỈ nhận bút toán giao dịch thường ngày! */
+  editingEntry: QuickAddLedgerEntry | null;
+  /** Lớp phòng thủ 3 (UX): Bút toán Sổ nợ / Đối soát / Phân bổ lương mở ở Audit Detail Sheet! */
+  inspectingAuditEntry: LedgerEntry | null;
 
   walletManagerOpen: boolean;
   wrappedModalOpen: boolean;
@@ -28,6 +36,8 @@ interface UIState {
   securitySheetOpen: boolean;
   shortcutGuideOpen: boolean;
   backupImportOpen: boolean;
+  paydayWizardOpen: boolean;
+  monthEndCloseOpen: boolean;
 
   desktopFrameEnabled: boolean;
   isStoragePersisted: boolean | null;
@@ -41,6 +51,7 @@ interface UIState {
   openQuickAdd: (prefill?: QuickAddPrefill) => void;
   openEditEntry: (entry: LedgerEntry) => void;
   closeQuickAdd: () => void;
+  closeAuditDetail: () => void;
 
   setWalletManagerOpen: (open: boolean) => void;
   setWrappedModalOpen: (open: boolean) => void;
@@ -48,6 +59,11 @@ interface UIState {
   setSecuritySheetOpen: (open: boolean) => void;
   setShortcutGuideOpen: (open: boolean) => void;
   setBackupImportOpen: (open: boolean) => void;
+  setPaydayWizardOpen: (open: boolean) => void;
+  setMonthEndCloseOpen: (open: boolean) => void;
+
+  /** Reset sạch toàn bộ modal & trạng thái tạm trong RAM khi chuyển Tenant (vibevidb_prod <-> vibevidb_demo) */
+  resetEphemeralState: () => void;
 
   toggleDesktopFrame: () => void;
   setStorageInfo: (info: {
@@ -65,6 +81,7 @@ export const useUIStore = create<UIState>((set) => ({
   quickAddOpen: false,
   quickAddPrefill: null,
   editingEntry: null,
+  inspectingAuditEntry: null,
 
   walletManagerOpen: false,
   wrappedModalOpen: false,
@@ -72,6 +89,8 @@ export const useUIStore = create<UIState>((set) => ({
   securitySheetOpen: false,
   shortcutGuideOpen: false,
   backupImportOpen: false,
+  paydayWizardOpen: false,
+  monthEndCloseOpen: false,
 
   desktopFrameEnabled: true,
   isStoragePersisted: null,
@@ -87,13 +106,27 @@ export const useUIStore = create<UIState>((set) => ({
       quickAddOpen: true,
       quickAddPrefill: prefill ?? null,
       editingEntry: null,
+      inspectingAuditEntry: null,
     }),
-  openEditEntry: (entry) =>
-    set({
-      quickAddOpen: true,
-      editingEntry: entry,
-      quickAddPrefill: null,
-    }),
+
+  openEditEntry: (entry) => {
+    if (isQuickAddEditableEntry(entry)) {
+      set({
+        quickAddOpen: true,
+        editingEntry: entry,
+        quickAddPrefill: null,
+        inspectingAuditEntry: null,
+      });
+    } else {
+      set({
+        quickAddOpen: false,
+        editingEntry: null,
+        quickAddPrefill: null,
+        inspectingAuditEntry: entry,
+      });
+    }
+  },
+
   closeQuickAdd: () =>
     set({
       quickAddOpen: false,
@@ -101,12 +134,33 @@ export const useUIStore = create<UIState>((set) => ({
       editingEntry: null,
     }),
 
+  closeAuditDetail: () => set({ inspectingAuditEntry: null }),
+
   setWalletManagerOpen: (walletManagerOpen) => set({ walletManagerOpen }),
   setWrappedModalOpen: (wrappedModalOpen) => set({ wrappedModalOpen }),
   setAiSheetOpen: (aiSheetOpen) => set({ aiSheetOpen }),
   setSecuritySheetOpen: (securitySheetOpen) => set({ securitySheetOpen }),
   setShortcutGuideOpen: (shortcutGuideOpen) => set({ shortcutGuideOpen }),
   setBackupImportOpen: (backupImportOpen) => set({ backupImportOpen }),
+  setPaydayWizardOpen: (paydayWizardOpen) => set({ paydayWizardOpen }),
+  setMonthEndCloseOpen: (monthEndCloseOpen) => set({ monthEndCloseOpen }),
+
+  resetEphemeralState: () =>
+    set({
+      quickAddOpen: false,
+      quickAddPrefill: null,
+      editingEntry: null,
+      inspectingAuditEntry: null,
+      walletManagerOpen: false,
+      wrappedModalOpen: false,
+      aiSheetOpen: false,
+      securitySheetOpen: false,
+      shortcutGuideOpen: false,
+      backupImportOpen: false,
+      paydayWizardOpen: false,
+      monthEndCloseOpen: false,
+      selectedCycle: getCurrentMonthKey(),
+    }),
 
   toggleDesktopFrame: () =>
     set((s) => ({ desktopFrameEnabled: !s.desktopFrameEnabled })),

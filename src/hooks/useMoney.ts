@@ -1,20 +1,52 @@
 import { useCallback } from 'react';
-import { formatVND, type FormatVNDOptions } from '@/lib/finance/formatVND';
+import { formatVND } from '@/lib/finance/formatVND';
 import { useLedgerStore } from '@/stores/useLedgerStore';
 
+const MONEY_NOTE_REGEX =
+  /\b\d+(?:[.,]\d+)*\s*(?:tr\d*|triệu|trieu|củ|cu|lít|lit|k|nghìn|nghin|ngàn|ngan|vnđ|vnd|đ)\b/gi;
+
 /**
- * Cổng duy nhất hợp lệ để format tiền trong UI (được khóa chặt bằng ESLint `no-restricted-imports` — P1-24!).
- * Đảm bảo 100% vị trí (Toast, Wrapped, Insights, Ví, Sổ nợ, AI) tuân thủ tuyệt đối Privacy Blur Mode.
+ * Che các chuỗi tiền tệ xuất hiện trong ghi chú tự do khi bật Privacy Mode
+ * (VD: "Trả trước 50k tiền lẩu" -> "Trả trước ••• tiền lẩu")
+ */
+export function redactMoneyTokensInText(text: string): string {
+  return text.replace(MONEY_NOTE_REGEX, '•••');
+}
+
+/**
+ * Hook trung tâm bảo vệ Privacy Mode toàn ứng dụng (100% hiển thị tiền & ghi chú có số đều đi qua đây)
  */
 export function useMoney() {
   const privacyMode = useLedgerStore((s) => s.settings.privacyMode);
+  const redactNotes = useLedgerStore(
+    (s) => s.settings.redactNotesInPrivacyMode ?? true
+  );
 
   const formatMoney = useCallback(
-    (amount: number, options?: Omit<FormatVNDOptions, 'masked'>) => {
-      return formatVND(amount, { ...options, masked: privacyMode });
+    (
+      amount: number,
+      options?: { compact?: boolean; showSign?: boolean }
+    ): string => {
+      if (privacyMode) {
+        return options?.compact ? '•••' : '••••••';
+      }
+      return formatVND(amount, options);
     },
     [privacyMode]
   );
 
-  return { privacyMode, formatMoney };
+  const maskNote = useCallback(
+    (note: string): string => {
+      if (!privacyMode || !redactNotes) return note;
+      return redactMoneyTokensInText(note);
+    },
+    [privacyMode, redactNotes]
+  );
+
+  return {
+    privacyMode,
+    redactNotes,
+    formatMoney,
+    maskNote,
+  };
 }

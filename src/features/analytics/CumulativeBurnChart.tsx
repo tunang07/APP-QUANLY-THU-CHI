@@ -3,6 +3,7 @@ import { Flame } from '@phosphor-icons/react';
 import {
   Area,
   AreaChart,
+  Line,
   ReferenceLine,
   ResponsiveContainer,
   XAxis,
@@ -17,17 +18,20 @@ import { cn } from '@/lib/utils';
 interface CumulativeBurnChartProps {
   data: CycleBurnPoint[];
   monthlyBudget: number;
+  plannedFixedBudget: number;
   excludeFixed: boolean;
 }
 
 /**
- * Biểu đồ Đường Chi Tiêu Lũy Kế chuẩn Apple Stocks (trị P1-22 & P1-23!):
- * - Pointer-Capture chỉ khóa trượt ngang khi góc ngang |Δx| > 1.5|Δy|, giữ touch-action: pan-y để không cướp cuộn trang!
- * - ReferenceLine đặt `ifOverflow="extendDomain"` để vạch ngân sách không bao giờ biến mất!
+ * Biểu đồ Đường Chi Tiêu Lũy Kế chuẩn Apple Stocks (v2.1):
+ * - Cố định trần ngân sách theo kế hoạch (totalMonthlyBudget - plannedFixedTotal), KHÔNG nhảy múa khi vừa đóng tiền nhà!
+ * - Luôn vẽ đường chéo Ideal Linear Burn Pace + vạch trần ngân sách ở cả 2 chế độ.
+ * - Margin phải rộng (24px) đảm bảo nhãn ngày cuối "31/12" KHÔNG bao giờ bị cắt!
  */
 export function CumulativeBurnChart({
   data,
   monthlyBudget,
+  plannedFixedBudget,
   excludeFixed,
 }: CumulativeBurnChartProps) {
   const { formatMoney } = useMoney();
@@ -59,8 +63,12 @@ export function CumulativeBurnChart({
   const prevVal = active?.prevCycle ?? 0;
   const diff = (active?.thisCycle ?? prevVal) - prevVal;
 
+  const stableBudgetCeiling = excludeFixed
+    ? Math.max(0, monthlyBudget - plannedFixedBudget)
+    : monthlyBudget;
+
   return (
-    <Card className="p-4 space-y-3">
+    <Card className="p-4 space-y-3" data-testid="burn-chart-card">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-1.5 text-xs font-bold text-text-sub">
@@ -79,12 +87,22 @@ export function CumulativeBurnChart({
               </span>
             )}
           </p>
+          {stableBudgetCeiling > 0 && (
+            <p className="text-[11px] text-text-dim tabular-money">
+              {excludeFixed ? 'Trần linh hoạt dự kiến: ' : 'Ngân sách kỳ: '}
+              <MoneyDisplay
+                amount={stableBudgetCeiling}
+                compact
+                className="font-bold text-text-sub"
+              />
+            </p>
+          )}
         </div>
 
         {active?.thisCycle !== null && (
           <span
             className={cn(
-              'rounded-full px-2.5 py-1 text-[11px] font-extrabold tabular-money border',
+              'rounded-full px-2.5 py-1 text-[11px] font-extrabold tabular-money border shrink-0',
               diff <= 0
                 ? 'bg-emerald-500/12 border-emerald-500/30 text-tone-emerald'
                 : 'bg-rose-500/12 border-rose-500/30 text-tone-rose'
@@ -101,7 +119,7 @@ export function CumulativeBurnChart({
       <div
         ref={containerRef}
         style={{ touchAction: 'pan-y' }}
-        className="relative h-[195px] w-full select-none"
+        className="relative h-[205px] w-full select-none"
         onPointerDown={(e) => {
           pointerStartRef.current = {
             x: e.clientX,
@@ -144,7 +162,7 @@ export function CumulativeBurnChart({
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart
             data={data}
-            margin={{ top: 10, right: 8, left: -18, bottom: 0 }}
+            margin={{ top: 12, right: 24, left: -14, bottom: 2 }}
           >
             <defs>
               <linearGradient id="burnFillV2" x1="0" y1="0" x2="0" y2="1">
@@ -157,21 +175,23 @@ export function CumulativeBurnChart({
               dataKey="label"
               tickLine={false}
               axisLine={false}
-              tick={{ fontSize: 11, fill: '#71717A' }}
-              interval={5}
+              padding={{ left: 2, right: 6 }}
+              tick={{ fontSize: 10.5, fill: 'var(--text-muted)' }}
+              interval="preserveStartEnd"
+              minTickGap={26}
             />
             <YAxis
               tickLine={false}
               axisLine={false}
-              tick={{ fontSize: 11, fill: '#71717A' }}
+              tick={{ fontSize: 10.5, fill: 'var(--text-muted)' }}
               tickFormatter={(val: number) =>
                 formatMoney(val, { compact: true })
               }
             />
 
-            {!excludeFixed && monthlyBudget > 0 && (
+            {stableBudgetCeiling > 0 && (
               <ReferenceLine
-                y={monthlyBudget}
+                y={stableBudgetCeiling}
                 stroke="#F43F5E"
                 strokeDasharray="4 4"
                 strokeOpacity={0.75}
@@ -185,6 +205,19 @@ export function CumulativeBurnChart({
                 stroke="#10B981"
                 strokeWidth={1.5}
                 strokeDasharray="3 3"
+              />
+            )}
+
+            {/* Đường chéo Ideal Linear Burn Pace (nhịp tiêu lý tưởng đều hằng ngày) */}
+            {stableBudgetCeiling > 0 && (
+              <Line
+                type="linear"
+                dataKey="budgetPace"
+                stroke="#F59E0B"
+                strokeWidth={1.5}
+                strokeDasharray="3 4"
+                dot={false}
+                isAnimationActive={false}
               />
             )}
 
@@ -211,15 +244,19 @@ export function CumulativeBurnChart({
         </ResponsiveContainer>
       </div>
 
-      <div className="flex items-center justify-between text-[11px] text-text-dim pt-1 border-t border-subtle-border">
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between flex-wrap gap-2 text-[11px] text-text-dim pt-1 border-t border-subtle-border">
+        <div className="flex items-center gap-3 flex-wrap">
           <span className="inline-flex items-center gap-1">
             <span className="w-2.5 h-1 rounded-full bg-emerald-500" />
             Kỳ này
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-0.5 border-t border-dashed border-zinc-400" />
-            Kỳ trước
+            <span className="w-2.5 h-0.5 border-t border-dashed border-amber-500" />
+            Nhịp lý tưởng
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-0.5 border-t border-dashed border-rose-500" />
+            Trần
           </span>
         </div>
         <span>Trượt ngang để soi ngày</span>

@@ -55,6 +55,10 @@ export function LargeHeader({
     if (label) toast.success(label);
   };
 
+  const compactCycleLabel = collapsed
+    ? cycleLabel.replace(/^Tháng\s+(\d{2})\/20(\d{2})$/, 'T$1/$2')
+    : cycleLabel;
+
   return (
     <header className="sticky top-0 z-30 w-full">
       {/* Banner cố định không thể bỏ lỡ khi đang dùng Sandbox Demo (vibevidb_demo) */}
@@ -81,14 +85,14 @@ export function LargeHeader({
             tenant === 'demo' ? '8px' : 'calc(var(--safe-top) + 6px)',
         }}
         className={cn(
-          'px-4 pb-2.5 flex items-center justify-between gap-2 transition-colors duration-200 border-b',
+          'px-3.5 pb-2.5 flex items-center justify-between gap-1.5 transition-colors duration-200 border-b',
           collapsed
             ? 'ios-glass border-subtle-border'
             : 'bg-app-bg/95 backdrop-blur-md border-transparent'
         )}
       >
         {showCyclePicker ? (
-          <div className="inline-flex items-center rounded-full bg-card-bg border border-subtle-border p-0.5">
+          <div className="inline-flex items-center rounded-full bg-card-bg border border-subtle-border p-0.5 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -96,12 +100,12 @@ export function LargeHeader({
                 setSelectedCycle(shiftCycleKey(selectedCycle, -1));
               }}
               aria-label="Chu kỳ trước"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-text-sub hover:text-text-main active:scale-90 transition cursor-pointer"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-text-sub hover:text-text-main active:scale-90 transition cursor-pointer"
             >
-              <CaretLeft size={15} weight="bold" />
+              <CaretLeft size={14} weight="bold" />
             </button>
-            <span className="px-2 text-xs font-bold text-text-main tabular-money whitespace-nowrap">
-              {cycleLabel}
+            <span className="px-1.5 text-[11.5px] font-bold text-text-main tabular-money whitespace-nowrap">
+              {compactCycleLabel}
             </span>
             <button
               type="button"
@@ -110,21 +114,21 @@ export function LargeHeader({
                 setSelectedCycle(shiftCycleKey(selectedCycle, 1));
               }}
               aria-label="Chu kỳ sau"
-              className="w-8 h-8 rounded-full flex items-center justify-center text-text-sub hover:text-text-main active:scale-90 transition cursor-pointer"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-text-sub hover:text-text-main active:scale-90 transition cursor-pointer"
             >
-              <CaretRight size={15} weight="bold" />
+              <CaretRight size={14} weight="bold" />
             </button>
           </div>
         ) : (
-          <div className="text-xs font-extrabold text-tone-emerald tracking-wide uppercase">
+          <div className="text-xs font-extrabold text-tone-emerald tracking-wide uppercase shrink-0">
             VibeVí v2
           </div>
         )}
 
-        {/* Tiêu đề thu gọn bằng transform/opacity thuần (0 layout shift!) */}
+        {/* Tiêu đề thu gọn bằng transform/opacity thuần (0 layout shift, đủ rộng không bị cắt "Phâ...") */}
         <span
           className={cn(
-            'text-sm font-extrabold text-text-main transition-all duration-200 pointer-events-none truncate',
+            'text-[13px] font-extrabold text-text-main transition-all duration-200 pointer-events-none whitespace-nowrap text-center flex-1 min-w-0 truncate',
             collapsed
               ? 'opacity-100 translate-y-0'
               : 'opacity-0 translate-y-1.5'
@@ -134,16 +138,16 @@ export function LargeHeader({
         </span>
 
         {/* Cụm Undo toàn cục + Privacy + Theme */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {undoStackLen > 0 && (
             <button
               type="button"
               onClick={() => void handleGlobalUndo()}
               aria-label="Hoàn tác thao tác gần nhất"
               title="Hoàn tác thao tác vừa rồi"
-              className="w-9 h-9 rounded-full flex items-center justify-center bg-card-bg border border-subtle-border text-tone-indigo active:scale-90 transition cursor-pointer"
+              className="w-8 h-8 rounded-full flex items-center justify-center bg-card-bg border border-subtle-border text-tone-indigo active:scale-90 transition cursor-pointer"
             >
-              <ArrowUUpLeft size={17} weight="bold" />
+              <ArrowUUpLeft size={16} weight="bold" />
             </button>
           )}
 
@@ -152,16 +156,16 @@ export function LargeHeader({
             onClick={togglePrivacy}
             aria-label={settings.privacyMode ? 'Hiện số tiền' : 'Ẩn số tiền'}
             className={cn(
-              'w-9 h-9 rounded-full flex items-center justify-center border transition active:scale-90 cursor-pointer',
+              'w-8 h-8 rounded-full flex items-center justify-center border transition active:scale-90 cursor-pointer',
               settings.privacyMode
                 ? 'bg-amber-500/15 border-amber-500/40 text-tone-amber'
                 : 'bg-card-bg border-subtle-border text-text-sub hover:text-text-main'
             )}
           >
             {settings.privacyMode ? (
-              <EyeSlash size={18} weight="duotone" />
+              <EyeSlash size={17} weight="duotone" />
             ) : (
-              <Eye size={18} weight="duotone" />
+              <Eye size={17} weight="duotone" />
             )}
           </button>
 
@@ -169,12 +173,12 @@ export function LargeHeader({
             type="button"
             onClick={toggleTheme}
             aria-label="Đổi chế độ màu Sáng/Tối"
-            className="w-9 h-9 rounded-full flex items-center justify-center bg-card-bg border border-subtle-border text-text-sub hover:text-text-main transition active:scale-90 cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center bg-card-bg border border-subtle-border text-text-sub hover:text-text-main transition active:scale-90 cursor-pointer"
           >
             {settings.theme === 'light' ? (
-              <MoonStars size={18} weight="duotone" className="text-tone-indigo" />
+              <MoonStars size={17} weight="duotone" className="text-tone-indigo" />
             ) : (
-              <SunDim size={18} weight="duotone" className="text-tone-amber" />
+              <SunDim size={17} weight="duotone" className="text-tone-amber" />
             )}
           </button>
         </div>

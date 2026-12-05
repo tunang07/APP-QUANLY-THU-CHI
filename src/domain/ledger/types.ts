@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * ĐẶC TẢ LÕI SỔ CÁI KÉP (DOUBLE-ENTRY SHADOW LEDGER) — VIBEVÍ V2.0
+ * ĐẶC TẢ LÕI SỔ CÁI KÉP (DOUBLE-ENTRY SHADOW LEDGER) — VIBEVÍ V2.1
  * ============================================================================
  * Bất biến toán học tuyệt đối:
  * Mọi LedgerEntry có postings thỏa mãn: postings.reduce((s, p) => s + p.amount, 0) === 0
@@ -12,14 +12,13 @@
  * - equity: Tài khoản đối ứng cho số dư đầu kỳ & bút toán kiểm kê đối soát
  */
 
-export type EntryKind =
-  | 'income'      // Nhận lương, chu cấp gia đình, thưởng, lãi tiết kiệm
-  | 'expense'     // Chi tiêu thực tế
-  | 'refund'      // Hoàn tiền (ghi âm vào danh mục chi, KHÔNG tính là thu nhập)
-  | 'transfer'    // Chuyển giữa các ví hoặc nạp/rút hũ tiết kiệm (tổng tài sản đổi = 0)
-  | 'debt_issue'  // Cho vay, đi vay, hoặc chia hóa đơn trả hộ nhóm
-  | 'debt_settle' // Thu nợ hoặc trả nợ (hỗ trợ trả từng phần vô hạn lần)
-  | 'adjustment'; // Số dư đầu kỳ hoặc đối soát chênh lệch thực tế
+/** Nhóm bút toán giao dịch thường ngày được phép sửa trong QuickAddSheet (Phòng thủ Lớp 1) */
+export type QuickAddEntryKind = 'income' | 'expense' | 'refund' | 'transfer';
+
+/** Nhóm bút toán kế toán đặc biệt: Sổ nợ & Đối soát — CHỈ mở qua LedgerAuditDetailSheet */
+export type SystemManagedEntryKind = 'debt_issue' | 'debt_settle' | 'adjustment';
+
+export type EntryKind = QuickAddEntryKind | SystemManagedEntryKind;
 
 export type CashflowBehavior = 'fixed' | 'discretionary' | 'irregular';
 
@@ -40,9 +39,10 @@ export interface LedgerAccount {
   type: AccountType;
   walletSubType?: WalletSubType;   // Chỉ dành cho asset_wallet
   parentWalletId?: string;         // Dành cho asset_envelope (gắn chặt vào ví mẹ!)
-  bankCode?: string;               // VD: "MB", "VCB", "MOMO"
-  creditLimit?: number;            // Hạn mức Ví Trả Sau / Tín dụng
+  bankCode?: string;               // VD: "VTB", "AGB", "VCB", "MB", "MOMO"
+  creditLimit?: number;            // Hạn mức Thẻ tín dụng / Ví Trả Sau
   statementDay?: number;           // Ngày chốt sao kê (1-31)
+  statementBalance?: number;       // Dư nợ sao kê đến hạn cần thanh toán (VND >= 0)
   targetAmount?: number;           // Số tiền mục tiêu cho asset_envelope (Hũ tích lũy)
   deadline?: number;               // Ngày mục tiêu của hũ
   monthlyBudget?: number;          // Hạn mức ngân sách từng danh mục chi
@@ -77,10 +77,42 @@ export interface LedgerEntry {
     recurringBillId?: string;
     primaryWalletId?: string;
     primaryCategoryId?: string;
+    isPaydayAllocation?: boolean;
+    isSplitExpense?: boolean;
   };
   createdAt: number;
   updatedAt: number;
   deletedAt: number | null;        // Soft-delete bảo toàn lịch sử & Command Undo
+}
+
+export type QuickAddLedgerEntry = LedgerEntry & { kind: QuickAddEntryKind };
+export type SystemManagedLedgerEntry = LedgerEntry & { kind: SystemManagedEntryKind };
+
+const QUICK_ADD_KINDS = new Set<EntryKind>([
+  'income',
+  'expense',
+  'refund',
+  'transfer',
+]);
+
+export function isQuickAddEntryKind(kind: EntryKind): kind is QuickAddEntryKind {
+  return QUICK_ADD_KINDS.has(kind);
+}
+
+/**
+ * Xác định bút toán có an toàn để mở bằng QuickAddSheet hay phải mở LedgerAuditDetailSheet:
+ * - Bút toán debt_issue, debt_settle, adjustment -> LUÔN mở Audit Detail Sheet
+ * - Bút toán Phân bổ lương đa ví/hũ (income postings > 2) -> LUÔN mở Audit Detail Sheet để bảo toàn toàn bộ postings[]
+ * - Bút toán expense (kể cả tách nhiều danh mục), refund, transfer, income đơn -> Mở QuickAddSheet
+ */
+export function isQuickAddEditableEntry(
+  entry: LedgerEntry
+): entry is QuickAddLedgerEntry {
+  if (!isQuickAddEntryKind(entry.kind)) return false;
+  if (entry.kind === 'income' && entry.postings.length > 2) return false;
+  if (entry.kind === 'transfer' && entry.postings.length > 2) return false;
+  if (entry.kind === 'refund' && entry.postings.length > 2) return false;
+  return true;
 }
 
 export interface RecurringBill {
@@ -119,11 +151,22 @@ export interface NlpMemoryRecord {
   occurrences: number[];           // Danh sách epoch ms (giới hạn 20 mốc gần nhất cho suy giảm thời gian)
 }
 
+export interface EventBudget {
+  id: string;
+  tag: string;                     // VD: "#dulich", "#tet2027" (chuẩn hóa lowercase bắt đầu bằng #)
+  name: string;
+  targetBudget: number;            // VND > 0
+  icon: string;
+  color: string;
+  createdAt: number;
+  archivedAt: number | null;
+}
+
 export type BudgetCycleMode = 'fixed_day' | 'payday_event';
 
 export interface VietQrConfig {
   bankId: string;                  // Mã ngân hàng chuẩn Napas/VietQR
-  bankBin?: string;                // Mã BIN 6 chữ số (VD: 970422 cho MB)
+  bankBin?: string;                // Mã BIN 6 chữ số
   accountNo: string;
   accountName: string;
   isDemoMode?: boolean;            // True = chỉ minh họa có watermark rõ ràng
@@ -134,17 +177,19 @@ export interface UserSettings {
   userName: string;
   monthlyBudget: number;
   budgetCycleMode: BudgetCycleMode;
-  cycleAnchorDay: number;          // Ngày bắt đầu chu kỳ lương/trợ cấp (1-28)
+  cycleAnchorDay: number;          // Ngày bắt đầu chu kỳ lương (1-28)
   privacyMode: boolean;
+  redactNotesInPrivacyMode?: boolean; // Che số tiền trong ghi chú tự do khi bật Privacy Mode
   theme: 'dark' | 'light' | 'system';
   pinHash?: string;
   pinLockTimeoutMinutes?: number;  // Tự khóa khi app ẩn nền (0 = ngay lập tức, 1, 5)
   biometricEnabled?: boolean;
   vietQrConfig: VietQrConfig | null; // Mặc định null (Fail-Closed), hỗ trợ chế độ Demo có watermark
   geminiApiKeyEncrypted?: string;  // Đã mã hóa AES-GCM nếu có passphrase
-  geminiApiKey?: string;           // Lưu cục bộ (khuyến nghị đặt passphrase mã hóa)
+  geminiApiKey?: string;           // Lưu cục bộ (không xuất vào file sao lưu)
   lastBackupAt?: number;
   ledgerEpoch?: number;            // Ngày bắt đầu dùng sổ thật để tính chính xác Ngày 0đ
+  eventBudgets?: EventBudget[];    // Ngân sách Sự kiện theo #Tag (Du lịch, Tết, Mua sắm...)
 }
 
 export type DbTenant = 'prod' | 'demo';

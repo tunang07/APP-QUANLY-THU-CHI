@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ShareNetwork, Sparkle, X } from '@phosphor-icons/react';
 import { format } from 'date-fns';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { toast } from 'sonner';
 import { MoneyDisplay } from '@/components/shared/MoneyDisplay';
 import { Button } from '@/components/ui/button';
@@ -17,10 +17,11 @@ interface FinanceWrappedModalProps {
 }
 
 /**
- * Finance Wrapped Story 5 Slides — nâng cấp triệt để:
- * - Loại Chi cố định (tiền trọ) khỏi Top danh mục biến động & "Ngày cháy ví nhất" (trị P1-1!)
- * - 100% tuân thủ Privacy Mode qua useMoney() (trị P1-24!)
- * - Dựng sẵn File PNG ngay khi mở Slide 5 để bấm nút Chia sẻ gọi navigator.share ĐỒNG BỘ trong tick 1 (trị P0-5!)
+ * Finance Wrapped Story 5 Slides (v2.1):
+ * - Bỏ AnimatePresence mode="wait" để Slide 3 KHÔNG BAO GIỜ trống nội dung khi chuyển slide nhanh!
+ * - Guard render rõ ràng khi peakDiscretionaryDay hoặc activeEnvelopes rỗng.
+ * - 100% tuân thủ Privacy Mode (ẩn cả số tiền lẫn số "bát phở" quy đổi!).
+ * - Dựng sẵn File PNG ngay khi mở Modal để bấm Chia sẻ gọi navigator.share ĐỒNG BỘ trong tick 1!
  */
 export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
   const { wrappedModalOpen, setWrappedModalOpen } = useUIStore();
@@ -58,35 +59,34 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
     const shop = topDiscretionary.find((c) => c.categoryId === 'cat_shopping');
     if (totals.savingsRate >= 30) {
       return {
-        badge: '🏆 Bậc Thầy Tích Cóp',
-        tagline: 'Tỉ lệ giữ tiền vượt mốc 30% — phong độ tài chính quá đỉnh!',
+        badge: '🏆 Bậc Thầy Tích Lũy',
+        tagline: 'Tỉ lệ giữ lại thu nhập vượt mốc 30% — phong độ quản lý tài chính cực vững!',
       };
     }
-    if (boba && boba.amount >= 200_000) {
+    if (boba && boba.amount >= 300_000) {
       return {
-        badge: '🧋 Đại Gia Trà Sữa',
-        tagline: 'Nửa dòng máu là nhiệt huyết, nửa còn lại là trân châu đường đen!',
+        badge: '☕ Tín Đồ Cà Phê Công Sở',
+        tagline: 'Năng lượng làm việc mỗi ngày khởi động bằng những ly cà phê & trà chất lượng!',
       };
     }
-    if (shop && shop.amount >= 250_000) {
+    if (shop && shop.amount >= 500_000) {
       return {
-        badge: '🛍️ Chiến Thần Săn Sale',
-        tagline: 'Không một khung giờ Flash Sale nào lọt khỏi tầm ngắm của bạn!',
+        badge: '🛍️ Tay Săn Deal Tinh Anh',
+        tagline: 'Nhịp mua sắm linh hoạt sôi động — nhớ kiểm tra What-If trước khi chốt đơn lớn nhé!',
       };
     }
     if (zeroSpendDays >= 5) {
       return {
-        badge: '✨ Thánh Sống Tối Giản',
-        tagline: 'Bản lĩnh thép với chuỗi ngày 0 đồng không tiêu vặt!',
+        badge: '✨ Kỷ Luật Tối Giản',
+        tagline: 'Bản lĩnh thép với chuỗi ngày 0 đồng không phát sinh chi tiêu linh hoạt!',
       };
     }
     return {
-      badge: '🍜 Tín Đồ Ẩm Thực',
-      tagline: 'Có thực mới vực được đạo — đầu tư cho chiếc bụng no để học & làm cực chất!',
+      badge: '🍜 Người Thưởng Thức Ẩm Thực',
+      tagline: 'Đầu tư xứng đáng cho sức khỏe và những bữa ăn ngon sau giờ làm việc!',
     };
   }, [topDiscretionary, totals.savingsRate, zeroSpendDays]);
 
-  // DỰNG SẴN FILE PNG KHI MỞ MODAL/SLIDE 5 -> Đánh bại bẫy Transient User Activation của Safari iOS!
   useEffect(() => {
     if (!wrappedModalOpen) return;
 
@@ -112,7 +112,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
     ctx.fillText(`VIBEVÍ WRAPPED • ${cycleWindow.label.toUpperCase()}`, 76, 110);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 46px "Be Vietnam Pro", sans-serif';
+    ctx.font = '800 44px "Be Vietnam Pro", sans-serif';
     ctx.fillText(persona.badge, 76, 195);
 
     ctx.fillStyle = '#A1A1AA';
@@ -139,8 +139,8 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
     ctx.fillText(formatMoney(totals.totalExpense), 420, 420);
 
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 26px "Be Vietnam Pro", sans-serif';
-    ctx.fillText('TOP CHI LINH HOẠT (ĐÃ LOẠI TIỀN TRỌ)', 76, 560);
+    ctx.font = '700 25px "Be Vietnam Pro", sans-serif';
+    ctx.fillText('TOP CHI LINH HOẠT (ĐÃ TÁCH CHI CỐ ĐỊNH)', 76, 560);
 
     topDiscretionary.forEach((cat, idx) => {
       const y = 630 + idx * 95;
@@ -195,7 +195,6 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
       toast.info('Đang dựng ảnh kỷ niệm, thử lại sau 1 giây');
       return;
     }
-    // Gọi ngay trong tick 1 của onClick (không await trước đó -> iOS Share Sheet mở mượt 100%!)
     void shareOrDownloadFileSafe(
       readyPngFile,
       `VibeVí Wrapped ${cycleWindow.label}`
@@ -229,7 +228,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
                 className="h-1 rounded-full bg-white/20 overflow-hidden"
               >
                 <div
-                  className="h-full bg-white transition-all duration-300"
+                  className="h-full bg-white transition-all duration-200"
                   style={{ width: idx <= slide ? '100%' : '0%' }}
                 />
               </div>
@@ -243,6 +242,7 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
             </span>
             <button
               type="button"
+              aria-label="Đóng"
               onClick={() => {
                 setWrappedModalOpen(false);
                 setSlide(0);
@@ -266,15 +266,14 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
         </div>
 
         <div className="relative z-20 my-auto pointer-events-none">
-          <AnimatePresence mode="wait">
+          <motion.div
+            key={`wrapped-slide-${slide}`}
+            initial={{ opacity: 0.4, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
+          >
             {slide === 0 && (
-              <motion.div
-                key="w-0"
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -18 }}
-                className="space-y-5 text-center"
-              >
+              <div className="space-y-5 text-center">
                 <p className="text-xs font-bold uppercase tracking-widest text-emerald-300">
                   Tổng kết {cycleWindow.label}
                 </p>
@@ -283,7 +282,9 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
                   {persona.tagline}
                 </p>
                 <div className="rounded-3xl bg-white/10 border border-white/15 p-5 space-y-2">
-                  <p className="text-xs text-zinc-300">Tổng chi ròng (đã trừ hoàn tiền)</p>
+                  <p className="text-xs text-zinc-300">
+                    Tổng chi ròng (đã trừ hoàn tiền)
+                  </p>
                   <MoneyDisplay
                     amount={totals.totalExpense}
                     className="text-3xl font-extrabold text-rose-400"
@@ -292,68 +293,66 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
                     Thu: <MoneyDisplay amount={totals.totalIncome} />
                   </p>
                 </div>
-              </motion.div>
+              </div>
             )}
 
             {slide === 1 && (
-              <motion.div
-                key="w-1"
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -18 }}
-                className="space-y-4"
-              >
+              <div className="space-y-4">
                 <p className="text-xs font-bold uppercase tracking-widest text-rose-300">
-                  Top 3 Chi Linh Hoạt (Đã tách Tiền trọ)
+                  Top 3 Chi Linh Hoạt (Đã tách Chi cố định)
                 </p>
                 <h2 className="text-2xl font-extrabold">
-                  Tiền ăn chơi của bạn đi đâu?
+                  Chi tiêu linh hoạt đi đâu nhiều nhất?
                 </h2>
-                <div className="space-y-3 pt-1">
-                  {topDiscretionary.map((c, idx) => (
-                    <div
-                      key={c.categoryId}
-                      className="rounded-2xl bg-white/10 border border-white/12 p-4 flex items-center justify-between"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="text-2xl">{c.icon}</span>
-                        <div>
-                          <p className="text-sm font-extrabold">
-                            #{idx + 1} {c.name}
-                          </p>
-                          <p className="text-xs text-zinc-300">
-                            ~{toPhoBowls(c.amount)} bát phở ({c.sharePct.toFixed(0)}%)
-                          </p>
+                {topDiscretionary.length === 0 ? (
+                  <div className="rounded-2xl bg-white/10 border border-white/12 p-5 text-center text-sm text-zinc-300">
+                    Chưa có khoản chi linh hoạt nào trong kỳ này.
+                  </div>
+                ) : (
+                  <div className="space-y-3 pt-1">
+                    {topDiscretionary.map((c, idx) => (
+                      <div
+                        key={c.categoryId}
+                        className="rounded-2xl bg-white/10 border border-white/12 p-4 flex items-center justify-between"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="text-2xl">{c.icon}</span>
+                          <div>
+                            <p className="text-sm font-extrabold">
+                              #{idx + 1} {c.name}
+                            </p>
+                            <p className="text-xs text-zinc-300">
+                              {privacyMode
+                                ? `Chiếm ${c.sharePct.toFixed(0)}% chi linh hoạt`
+                                : `~${toPhoBowls(c.amount)} bát phở (${c.sharePct.toFixed(0)}%)`}
+                            </p>
+                          </div>
                         </div>
+                        <MoneyDisplay
+                          amount={c.amount}
+                          compact
+                          className="text-sm font-extrabold text-rose-300"
+                        />
                       </div>
-                      <MoneyDisplay
-                        amount={c.amount}
-                        compact
-                        className="text-sm font-extrabold text-rose-300"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </motion.div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
 
             {slide === 2 && (
-              <motion.div
-                key="w-2"
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -18 }}
-                className="space-y-5 text-center"
-              >
+              <div className="space-y-5 text-center">
                 <p className="text-xs font-bold uppercase tracking-widest text-amber-300">
-                  Cực đại &amp; Kỷ luật (Không tính Tiền trọ)
+                  Cực đại &amp; Kỷ luật (Không tính Chi cố định)
                 </p>
                 <div className="rounded-3xl bg-white/10 border border-white/15 p-5 space-y-1">
-                  <p className="text-xs text-zinc-300">Ngày chi linh hoạt cao nhất</p>
+                  <p className="text-xs text-zinc-300">
+                    Ngày chi linh hoạt cao nhất
+                  </p>
                   <p className="text-2xl font-extrabold text-rose-400">
                     {peakDiscretionaryDay
                       ? format(new Date(peakDiscretionaryDay.dateMs), 'dd/MM')
-                      : 'Không có'}
+                      : 'Chưa phát sinh'}
                   </p>
                   <MoneyDisplay
                     amount={peakDiscretionaryDay?.amount ?? 0}
@@ -372,17 +371,11 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
                     Chuỗi dài nhất: {longestZeroStreak} ngày liên tiếp!
                   </p>
                 </div>
-              </motion.div>
+              </div>
             )}
 
             {slide === 3 && (
-              <motion.div
-                key="w-3"
-                initial={{ opacity: 0, y: 18 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -18 }}
-                className="space-y-4 text-center"
-              >
+              <div className="space-y-4 text-center">
                 <p className="text-xs font-bold uppercase tracking-widest text-indigo-300">
                   Hành trình Tích lũy
                 </p>
@@ -393,45 +386,45 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
                   tỉ lệ thu nhập ròng bạn giữ lại được kỳ này.
                 </p>
 
-                <div className="space-y-2.5 text-left pt-2">
-                  {activeEnvelopes.slice(0, 3).map((env) => {
-                    const cur = derived.accountBalances.get(env.id) ?? 0;
-                    const pct = Math.min(
-                      100,
-                      Math.round((cur / (env.targetAmount ?? 1)) * 100)
-                    );
-                    return (
-                      <div
-                        key={env.id}
-                        className="rounded-2xl bg-white/10 border border-white/12 p-3"
-                      >
-                        <div className="flex justify-between text-xs font-bold mb-1">
-                          <span>
-                            {env.icon} {env.name}
-                          </span>
-                          <span className="text-indigo-300">{pct}%</span>
+                {activeEnvelopes.length === 0 ? (
+                  <div className="rounded-2xl bg-white/10 border border-white/12 p-4 text-xs text-zinc-300">
+                    Bạn chưa tạo Hũ tích lũy nào — có thể mở Hũ gắn với VietinBank / Agribank trong tab Tiện ích.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 text-left pt-2">
+                    {activeEnvelopes.slice(0, 3).map((env) => {
+                      const cur = derived.accountBalances.get(env.id) ?? 0;
+                      const pct = Math.min(
+                        100,
+                        Math.round((cur / (env.targetAmount ?? 1)) * 100)
+                      );
+                      return (
+                        <div
+                          key={env.id}
+                          className="rounded-2xl bg-white/10 border border-white/12 p-3"
+                        >
+                          <div className="flex justify-between text-xs font-bold mb-1">
+                            <span>
+                              {env.icon} {env.name}
+                            </span>
+                            <span className="text-indigo-300">{pct}%</span>
+                          </div>
+                          <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
+                            <div
+                              className="h-full bg-indigo-400 rounded-full"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
                         </div>
-                        <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
-                          <div
-                            className="h-full bg-indigo-400 rounded-full"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </motion.div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
 
             {slide === 4 && (
-              <motion.div
-                key="w-4"
-                initial={{ opacity: 0, scale: 0.96 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0 }}
-                className="rounded-[28px] bg-white/10 border border-emerald-400/40 p-5 space-y-4 shadow-2xl pointer-events-auto"
-              >
+              <div className="rounded-[28px] bg-white/10 border border-emerald-400/40 p-5 space-y-4 shadow-2xl pointer-events-auto">
                 <div className="text-center space-y-1">
                   <span className="text-[11px] font-extrabold uppercase tracking-widest text-emerald-300">
                     Thẻ Tổng Kết {cycleWindow.label}
@@ -460,11 +453,11 @@ export function FinanceWrappedModal({ vm }: FinanceWrappedModalProps) {
 
                 <Button size="lg" className="w-full" onClick={handleShareCard}>
                   <ShareNetwork size={18} weight="bold" />
-                  Lưu vào Ảnh / Share Story (.PNG)
+                  Lưu ảnh / Chia sẻ (.PNG)
                 </Button>
-              </motion.div>
+              </div>
             )}
-          </AnimatePresence>
+          </motion.div>
         </div>
 
         <div className="relative z-20 flex items-center justify-between text-xs text-zinc-300 pb-[var(--safe-bottom)]">

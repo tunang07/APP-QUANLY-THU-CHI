@@ -27,7 +27,9 @@ export interface CycleTotals {
 }
 
 export interface CycleSafeToSpendResult {
-  status: 'safe' | 'warning' | 'danger';
+  status: 'uninitialized' | 'safe' | 'warning' | 'danger';
+  isUninitialized: boolean;
+  isCashConstrained: boolean;
   temporalStatus: BudgetCycleWindow['status'];
   dailyAllowance: number;
   remainingToday: number;
@@ -85,9 +87,18 @@ export interface SixCycleCashflowPoint {
   savingsRate: number;
 }
 
+export interface SankeyGroupedItem {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  amount: number;
+}
+
 export interface SankeyGraphData {
   nodes: Array<{ id: string; name: string; color: string; amount: number }>;
   links: Array<{ source: number; target: number; value: number; color: string }>;
+  groupedRestItems?: SankeyGroupedItem[];
 }
 
 export interface WeekdayStat {
@@ -116,6 +127,8 @@ export interface CycleInsight {
   /** Số tiền gắn kèm nếu cần format qua useMoney() để không bao giờ lộ Privacy Mode! */
   moneyValue?: number;
   moneyTemplate?: 'bill' | 'boba' | 'credit';
+  /** Quy đổi bát phở — chỉ hiển thị khi privacyMode === false! */
+  phoBowls?: number;
   extraCount?: number;
 }
 
@@ -210,9 +223,10 @@ export function computeCycleTotals(
 }
 
 /**
- * Đồng hồ Safe-to-Spend chống nhiễu (trị P1-3 & P1-4):
+ * Đồng hồ Safe-to-Spend chống nhiễu & bị chặn trên bởi tiền mặt khả dụng thực tế (v2.1):
+ * - Nếu sổ thật chưa có giao dịch nào & tiền mặt = 0 -> trả trạng thái UNINITIALIZED (không bao giờ báo 203.704đ ảo!)
+ * - Công thức: SafeToSpend_daily = max(0, min(BudgetPool_rem, LiquidUnallocatedCash_startOfDay - UnpaidFixedBills) / DaysRemaining)
  * - Ràng buộc trạng thái PAST | CURRENT | FUTURE
- * - Tự khấu trừ các hóa đơn cố định (recurringBills) chưa đóng trong chu kỳ này
  */
 export function calculateCycleSafeToSpend(params: {
   monthlyBudget: number;
@@ -220,6 +234,8 @@ export function calculateCycleSafeToSpend(params: {
   recurringBills: RecurringBill[];
   accountMap: Map<string, LedgerAccount>;
   cycleWindow: BudgetCycleWindow;
+  liquidUnallocatedCash?: number;
+  totalActiveEntriesCount?: number;
   now?: Date;
 }): CycleSafeToSpendResult {
   const {
@@ -228,8 +244,33 @@ export function calculateCycleSafeToSpend(params: {
     recurringBills,
     accountMap,
     cycleWindow,
+    liquidUnallocatedCash,
+    totalActiveEntriesCount,
     now = new Date(),
   } = params;
+
+  const activeTotalCount =
+    totalActiveEntriesCount ??
+    entries.filter((e) => e.deletedAt === null).length;
+
+  // Trạng thái UNINITIALIZED: sổ trống chưa khởi tạo số dư hoặc chưa có khoản lương đầu tiên
+  if (activeTotalCount === 0 && (liquidUnallocatedCash ?? 0) === 0) {
+    return {
+      status: 'uninitialized',
+      isUninitialized: true,
+      isCashConstrained: false,
+      temporalStatus: cycleWindow.status,
+      dailyAllowance: 0,
+      remainingToday: 0,
+      spentTodayDiscretionary: 0,
+      spentTotalCycle: 0,
+      unpaidFixedBills: 0,
+      remainingCyclePool: 0,
+      daysRemaining: cycleWindow.daysRemaining,
+      progressRatio: 0,
+      rebalanceCutTomorrow: 0,
+    };
+  }
 
   const todayStartMs = startOfDay(now).getTime();
   const tomorrowStartMs = todayStartMs + 86_400_000;
@@ -275,42 +316,70 @@ export function calculateCycleSafeToSpend(params: {
     )
     .reduce((acc, b) => acc + b.amount, 0);
 
-  const remainingCyclePool = monthlyBudget - unpaidFixedBills - spentTotalCycle;
+  const budgetRemainingPool = monthlyBudget - unpaidFixedBills - spentTotalCycle;
 
   if (cycleWindow.status !== 'CURRENT') {
     const ratio =
       monthlyBudget > 0
-        ? Math.min(1, Math.max(0, remainingCyclePool / monthlyBudget))
+        ? Math.min(1, Math.max(0, budgetRemainingPool / monthlyBudget))
         : 0;
     return {
       status:
-        remainingCyclePool < 0
+        budgetRemainingPool < 0
           ? 'danger'
           : ratio < 0.25
             ? 'warning'
             : 'safe',
+      isUninitialized: false,
+      isCashConstrained: false,
       temporalStatus: cycleWindow.status,
-      dailyAllowance: Math.round(monthlyBudget / Math.max(1, cycleWindow.totalDays)),
-      remainingToday: remainingCyclePool,
+      dailyAllowance: Math.round(
+        monthlyBudget / Math.max(1, cycleWindow.totalDays)
+      ),
+      remainingToday: budgetRemainingPool,
       spentTodayDiscretionary: 0,
       spentTotalCycle,
       unpaidFixedBills,
-      remainingCyclePool,
+      remainingCyclePool: budgetRemainingPool,
       daysRemaining: cycleWindow.daysRemaining,
       progressRatio: ratio,
       rebalanceCutTomorrow: 0,
     };
   }
 
-  const poolStartOfToday = monthlyBudget - unpaidFixedBills - spentBeforeToday;
-  const dailyAllowance = Math.round(
-    poolStartOfToday / Math.max(1, cycleWindow.daysRemaining)
+  const budgetPoolStartOfToday =
+    monthlyBudget - unpaidFixedBills - spentBeforeToday;
+
+  // Chặn trên bởi tiền mặt khả dụng thực tế (cộng lại spentTodayAll để ra tiền đầu ngày, tránh trừ kép!)
+  let effectivePoolStartOfToday = budgetPoolStartOfToday;
+  let isCashConstrained = false;
+  let remainingCyclePool = budgetRemainingPool;
+
+  if (liquidUnallocatedCash !== undefined) {
+    const cashStartOfToday = liquidUnallocatedCash + spentTodayAll;
+    const cashPoolStartOfToday = cashStartOfToday - unpaidFixedBills;
+    if (cashPoolStartOfToday < budgetPoolStartOfToday) {
+      effectivePoolStartOfToday = cashPoolStartOfToday;
+      isCashConstrained = true;
+    }
+    remainingCyclePool = Math.min(
+      budgetRemainingPool,
+      liquidUnallocatedCash - unpaidFixedBills
+    );
+  }
+
+  const dailyAllowance = Math.max(
+    0,
+    Math.round(effectivePoolStartOfToday / Math.max(1, cycleWindow.daysRemaining))
   );
   const remainingToday = dailyAllowance - spentTodayAll;
 
   let status: 'safe' | 'warning' | 'danger' = 'safe';
-  if (remainingToday < 0 || dailyAllowance <= 0) status = 'danger';
-  else if (remainingToday <= dailyAllowance * 0.3) status = 'warning';
+  if (effectivePoolStartOfToday <= 0 || remainingToday < 0 || dailyAllowance <= 0) {
+    status = 'danger';
+  } else if (remainingToday <= dailyAllowance * 0.3) {
+    status = 'warning';
+  }
 
   const progressRatio =
     dailyAllowance > 0
@@ -323,6 +392,8 @@ export function calculateCycleSafeToSpend(params: {
 
   return {
     status,
+    isUninitialized: false,
+    isCashConstrained,
     temporalStatus: 'CURRENT',
     dailyAllowance,
     remainingToday,
@@ -463,7 +534,7 @@ export function buildCycleZeroSpendAndHeatmap(params: {
 }
 
 /**
- * Biểu đồ Đường Chi Tiêu Lũy Kế (hỗ trợ bật/tắt lọc Chi cố định để không bị dựng đứng ngày đóng trọ!)
+ * Biểu đồ Đường Chi Tiêu Lũy Kế (hỗ trợ bật/tắt lọc Chi cố định & vạch mục tiêu ổn định không nhảy giữa tháng!)
  */
 export function buildCycleBurnRate(params: {
   entries: LedgerEntry[];
@@ -471,6 +542,7 @@ export function buildCycleBurnRate(params: {
   cycleWindow: BudgetCycleWindow;
   prevCycleWindow: BudgetCycleWindow;
   monthlyBudget: number;
+  plannedFixedBudget?: number;
   excludeFixed: boolean;
 }): CycleBurnPoint[] {
   const {
@@ -479,8 +551,13 @@ export function buildCycleBurnRate(params: {
     cycleWindow,
     prevCycleWindow,
     monthlyBudget,
+    plannedFixedBudget = 0,
     excludeFixed,
   } = params;
+
+  const effectiveBudgetCap = excludeFixed
+    ? Math.max(0, monthlyBudget - plannedFixedBudget)
+    : monthlyBudget;
 
   const dailyThis = new Array<number>(cycleWindow.totalDays + 1).fill(0);
   const dailyPrev = new Array<number>(prevCycleWindow.totalDays + 1).fill(0);
@@ -541,7 +618,7 @@ export function buildCycleBurnRate(params: {
       label: format(dayDate, 'dd/MM'),
       thisCycle: d <= cutoff ? Math.max(0, accThis) : null,
       prevCycle: Math.max(0, accPrev),
-      budgetPace: Math.round((monthlyBudget / cycleWindow.totalDays) * d),
+      budgetPace: Math.round((effectiveBudgetCap / cycleWindow.totalDays) * d),
     });
   }
 
@@ -729,8 +806,20 @@ export function buildCycleSankey(params: {
     });
   }
 
-  const topExp = positiveExpenses.slice(0, 4);
-  const restExp = positiveExpenses.slice(4).reduce((s, [, v]) => s + v, 0);
+  // Gom tự động ở mức Top 6 danh mục lớn nhất + 1 nhánh "Khác (N mục)" có thể chạm mở rộng!
+  const topExp = positiveExpenses.slice(0, 6);
+  const restEntries = positiveExpenses.slice(6);
+  const restExp = restEntries.reduce((s, [, v]) => s + v, 0);
+  const groupedRestItems: SankeyGroupedItem[] = restEntries.map(([id, val]) => {
+    const acc = accountMap.get(id);
+    return {
+      id,
+      name: acc?.name ?? 'Khác',
+      icon: acc?.icon ?? '📦',
+      color: acc?.color ?? '#64748B',
+      amount: val,
+    };
+  });
 
   for (const [id, val] of topExp) {
     const acc = accountMap.get(id);
@@ -749,7 +838,7 @@ export function buildCycleSankey(params: {
     const idx = nodes.length;
     nodes.push({
       id: 'out_rest',
-      name: '📦 Nhóm nhỏ khác',
+      name: `📦 Khác (${groupedRestItems.length} mục)`,
       color: '#64748B',
       amount: restExp,
     });
@@ -772,7 +861,7 @@ export function buildCycleSankey(params: {
     });
   }
 
-  return { nodes, links };
+  return { nodes, links, groupedRestItems };
 }
 
 function median(values: number[]): number {
@@ -999,7 +1088,7 @@ export function buildCycleSmartInsights(params: {
     }
   }
 
-  // 3. Trà sữa & Cà phê
+  // 3. Cà phê & Đồ uống (Privacy-safe: tách phoBowls ra trường riêng để ẩn khi bật Privacy Mode!)
   let bobaTotal = 0;
   for (const e of entries) {
     if (e.deletedAt !== null || e.budgetCycle !== cycleKey) continue;
@@ -1011,11 +1100,12 @@ export function buildCycleSmartInsights(params: {
     insights.push({
       id: 'boba_total',
       emoji: '🧋',
-      title: 'Chi cho Trà sữa & Cà phê kỳ này',
-      description: `Tương đương khoảng ${Math.max(1, Math.round(bobaTotal / 35_000))} bát phở.`,
-      tone: bobaTotal > 350_000 ? 'amber' : 'indigo',
+      title: 'Chi cho Cà phê & Đồ uống kỳ này',
+      description: 'Theo dõi nhịp chi đồ uống hằng ngày để tối ưu ngân sách linh hoạt.',
+      tone: bobaTotal > 500_000 ? 'amber' : 'indigo',
       moneyValue: bobaTotal,
       moneyTemplate: 'boba',
+      phoBowls: Math.max(1, Math.round(bobaTotal / 45_000)),
     });
   }
 
@@ -1030,22 +1120,30 @@ export function buildCycleSmartInsights(params: {
     });
   }
 
-  // 5. Dư nợ Ví Trả Sau
+  // 5. Dư nợ Thẻ tín dụng / Ví Trả Sau (ưu tiên dư nợ sao kê đến hạn nếu có!)
   const indebtedCredit = accounts.find(
     (a) =>
       a.type === 'asset_wallet' &&
       a.walletSubType === 'credit' &&
       a.archivedAt === null &&
-      (accountBalances.get(a.id) ?? 0) < 0
+      ((a.statementBalance ?? 0) > 0 || (accountBalances.get(a.id) ?? 0) < 0)
   );
   if (indebtedCredit) {
+    const currentDebt = Math.abs(Math.min(0, accountBalances.get(indebtedCredit.id) ?? 0));
+    const dueAmount =
+      indebtedCredit.statementBalance && indebtedCredit.statementBalance > 0
+        ? indebtedCredit.statementBalance
+        : currentDebt;
     insights.push({
       id: `credit_${indebtedCredit.id}`,
       emoji: '💳',
-      title: `Dư nợ ${indebtedCredit.name}`,
-      description: `Nhớ tất toán trước ngày ${indebtedCredit.statementDay ?? 10} để 0đ phí phạt.`,
+      title:
+        indebtedCredit.statementBalance && indebtedCredit.statementBalance > 0
+          ? `Sao kê đến hạn: ${indebtedCredit.name}`
+          : `Dư nợ ${indebtedCredit.name}`,
+      description: `Nhớ tất toán trước ngày ${indebtedCredit.statementDay ?? 10} để 0đ lãi/phí phạt.`,
       tone: 'amber',
-      moneyValue: Math.abs(accountBalances.get(indebtedCredit.id) ?? 0),
+      moneyValue: dueAmount,
       moneyTemplate: 'credit',
     });
   }

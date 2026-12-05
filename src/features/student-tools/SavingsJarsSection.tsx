@@ -133,7 +133,7 @@ export function SavingsJarsSection({ vm }: SavingsJarsSectionProps) {
     const pace = current / elapsedDays;
     if (pace <= 0 || target <= 0) return 'Khoanh khoản đầu tiên để tính ngày đạt';
     const daysLeft = Math.min(1825, Math.ceil((target - current) / pace));
-    return `Dự kiến: ${format(addDays(new Date(), daysLeft), 'dd/MM/yyyy')}`;
+    return `Đích: ${format(addDays(new Date(), daysLeft), 'dd/MM/yy')}`;
   };
 
   return (
@@ -340,6 +340,7 @@ export function SavingsJarsSection({ vm }: SavingsJarsSectionProps) {
               </Drawer.Description>
               <button
                 type="button"
+                aria-label="Đóng"
                 onClick={() => setCreateOpen(false)}
                 className="w-8 h-8 rounded-full bg-elevated-bg flex items-center justify-center text-text-sub cursor-pointer"
               >

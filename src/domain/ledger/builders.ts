@@ -182,7 +182,7 @@ export function buildTransferEntry(params: {
 }
 
 /**
- * Ghi nợ 1-1 (Cho vay hoặc Đi vay) — Triệt tiêu hoàn toàn P0-3!
+ * Ghi nợ 1-1 (Cho vay hoặc Đi vay)
  * - direction = 'lent': Ví giảm -amt, PhảiThu (receivable) tăng +amt
  * - direction = 'borrowed': Ví tăng +amt, PhảiTrả (payable) ghi -amt
  */
@@ -230,8 +230,7 @@ export function buildDebtIssueEntry(params: {
 }
 
 /**
- * Chia hóa đơn nhóm trong ĐÚNG 1 LedgerEntry đa bút toán (Triệt tiêu P1-7!):
- * Ví giảm -tổngBill, Danh mục tự chọn ghi +phầnMình, mỗi tài khoản PhảiThu:Bạn ghi +phầnBạn!
+ * Chia hóa đơn nhóm trong ĐÚNG 1 LedgerEntry đa bút toán
  */
 export function buildSplitBillEntry(params: {
   id?: string;
@@ -292,9 +291,7 @@ export function buildSplitBillEntry(params: {
 }
 
 /**
- * Thu nợ hoặc Trả nợ — hỗ trợ trả từng phần vô hạn lần (Triệt tiêu P0-3 & P1-7!)
- * - direction = 'collect' (Bạn trả mình): Ví tăng +amt, PhảiThu giảm -amt
- * - direction = 'repay' (Mình trả bạn): Ví giảm -amt, PhảiTrả tăng +amt (tiến về 0)
+ * Thu nợ hoặc Trả nợ — hỗ trợ trả từng phần vô hạn lần
  */
 export function buildDebtSettleEntry(params: {
   id?: string;
@@ -345,7 +342,7 @@ export function buildDebtSettleEntry(params: {
 export function buildAdjustmentEntry(params: {
   id?: string;
   walletAccountId: string;
-  deltaAmount: number; // Dương nếu thực tế > sổ, Âm nếu thực tế < sổ
+  deltaAmount: number;
   isOpening?: boolean;
   occurredAt: number;
   budgetCycle: string;
@@ -372,6 +369,133 @@ export function buildAdjustmentEntry(params: {
     ],
     metadata: {
       primaryWalletId: params.walletAccountId,
+    },
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+  };
+  assertLedgerEntryInvariant(entry);
+  return entry;
+}
+
+/**
+ * Giao dịch Chi tiêu Tách Nhiều Danh Mục (Split Transaction UI):
+ * VD: Đi siêu thị hết 450k -> 250k Ăn uống + 150k Mua sắm + 50k Sức khỏe trong ĐÚNG 1 LedgerEntry!
+ */
+export function buildMultiCategoryExpenseEntry(params: {
+  id?: string;
+  walletAccountId: string;
+  splits: Array<{ categoryAccountId: string; amount: number }>;
+  behavior?: CashflowBehavior;
+  occurredAt: number;
+  budgetCycle: string;
+  note: string;
+  tags?: string[];
+}): LedgerEntry {
+  const validSplits = params.splits
+    .map((s) => ({
+      categoryAccountId: s.categoryAccountId,
+      amount: normalizePositiveInt(s.amount),
+    }))
+    .filter((s) => s.amount > 0);
+
+  if (validSplits.length < 2) {
+    throw new Error('Giao dịch tách nhiều danh mục cần ít nhất 2 dòng chi hợp lệ');
+  }
+
+  const totalAmount = validSplits.reduce((sum, s) => sum + s.amount, 0);
+  const now = Date.now();
+  const postings: Posting[] = [
+    mkPosting(params.walletAccountId, -totalAmount),
+    ...validSplits.map((s) => mkPosting(s.categoryAccountId, +s.amount)),
+  ];
+
+  const entry: LedgerEntry = {
+    id: params.id ?? uuidv7(params.occurredAt),
+    kind: 'expense',
+    behavior: params.behavior ?? 'discretionary',
+    occurredAt: params.occurredAt,
+    budgetCycle: params.budgetCycle,
+    note: params.note.trim(),
+    tags: params.tags,
+    postings,
+    metadata: {
+      primaryWalletId: params.walletAccountId,
+      primaryCategoryId: validSplits[0].categoryAccountId,
+      isSplitExpense: true,
+    },
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+  };
+  assertLedgerEntryInvariant(entry);
+  return entry;
+}
+
+/**
+ * Trình Phân bổ Lương 1 chạm (Payday Allocation Wizard):
+ * Ghi nhận lương + phân bổ ngay sang Hũ tiết kiệm & Ví phụ trong ĐÚNG 1 LedgerEntry cân bằng!
+ */
+export function buildPaydayAllocationEntry(params: {
+  id?: string;
+  totalSalary: number;
+  incomeCategoryAccountId: string;
+  primaryWalletAccountId: string;
+  allocations: Array<{ targetAccountId: string; amount: number }>;
+  occurredAt: number;
+  budgetCycle: string;
+  note: string;
+  tags?: string[];
+}): LedgerEntry {
+  const salary = normalizePositiveInt(params.totalSalary);
+  const mergedTargets = new Map<string, number>();
+
+  for (const item of params.allocations) {
+    const val = Math.round(item.amount);
+    if (val <= 0) continue;
+    mergedTargets.set(
+      item.targetAccountId,
+      (mergedTargets.get(item.targetAccountId) ?? 0) + val
+    );
+  }
+
+  const allocatedSum = Array.from(mergedTargets.values()).reduce(
+    (s, v) => s + v,
+    0
+  );
+  if (allocatedSum > salary) {
+    throw new Error('Tổng số tiền phân bổ vượt quá tổng lương thực nhận');
+  }
+
+  const remainder = salary - allocatedSum;
+  if (remainder > 0) {
+    mergedTargets.set(
+      params.primaryWalletAccountId,
+      (mergedTargets.get(params.primaryWalletAccountId) ?? 0) + remainder
+    );
+  }
+
+  const postings: Posting[] = [
+    mkPosting(params.incomeCategoryAccountId, -salary),
+    ...Array.from(mergedTargets.entries()).map(([accountId, amt]) =>
+      mkPosting(accountId, +amt)
+    ),
+  ];
+
+  const now = Date.now();
+  const entry: LedgerEntry = {
+    id: params.id ?? uuidv7(params.occurredAt),
+    kind: 'income',
+    behavior: 'fixed',
+    occurredAt: params.occurredAt,
+    budgetCycle: params.budgetCycle,
+    note: params.note.trim(),
+    tags: params.tags ?? ['#luong'],
+    postings,
+    metadata: {
+      primaryWalletId: params.primaryWalletAccountId,
+      primaryCategoryId: params.incomeCategoryAccountId,
+      isPaydayAllocation: true,
     },
     createdAt: now,
     updatedAt: now,

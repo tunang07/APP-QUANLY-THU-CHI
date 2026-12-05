@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Briefcase,
   Bug,
   CalendarBlank,
   Camera,
@@ -7,6 +8,7 @@ import {
   DeviceMobileCamera,
   Flask,
   PlayCircle,
+  Scales,
   ShieldCheck,
   Trash,
 } from '@phosphor-icons/react';
@@ -17,6 +19,8 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { resolveActiveCycleFromSettings } from '@/domain/finance/cycleAnalytics';
+import { EventBudgetsSection } from '@/features/salaried-tools/EventBudgetsSection';
+import { WhatIfSimulatorSection } from '@/features/salaried-tools/WhatIfSimulatorSection';
 import { DebtSplitSection } from '@/features/student-tools/DebtSplitSection';
 import { RecurringBillsSection } from '@/features/student-tools/RecurringBillsSection';
 import { SavingsJarsSection } from '@/features/student-tools/SavingsJarsSection';
@@ -43,6 +47,8 @@ export function HubTab({ vm }: HubTabProps) {
     setSecuritySheetOpen,
     setShortcutGuideOpen,
     setBackupImportOpen,
+    setPaydayWizardOpen,
+    setMonthEndCloseOpen,
     setSelectedCycle,
   } = useUIStore();
 
@@ -85,8 +91,32 @@ export function HubTab({ vm }: HubTabProps) {
 
   return (
     <div className="px-4 space-y-4 pb-safe-dock">
-      {/* 1. BENTO 4 TIỆN ÍCH CHUYÊN SÂU */}
+      {/* 1. BENTO 6 TIỆN ÍCH CHUYÊN SÂU CHO NGƯỜI NHẬN LƯƠNG */}
       <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => setPaydayWizardOpen(true)}
+          className="p-3.5 rounded-[22px] bg-gradient-to-br from-emerald-600/20 via-card-bg to-sky-500/12 border border-emerald-500/35 text-left space-y-1 active:scale-[0.98] transition cursor-pointer"
+        >
+          <Briefcase size={22} weight="duotone" className="text-tone-emerald" />
+          <p className="text-xs font-extrabold text-text-main">
+            Phân bổ Lương
+          </p>
+          <p className="text-[11px] text-text-sub">VietinBank → Hũ &amp; Agri</p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMonthEndCloseOpen(true)}
+          className="p-3.5 rounded-[22px] bg-gradient-to-br from-amber-500/15 via-card-bg to-indigo-500/10 border border-amber-500/30 text-left space-y-1 active:scale-[0.98] transition cursor-pointer"
+        >
+          <Scales size={22} weight="duotone" className="text-tone-amber" />
+          <p className="text-xs font-extrabold text-text-main">
+            Đối soát 5 phút
+          </p>
+          <p className="text-[11px] text-text-sub">Khớp App NH &amp; Khóa sổ</p>
+        </button>
+
         <button
           type="button"
           onClick={() => setWrappedModalOpen(true)}
@@ -102,7 +132,7 @@ export function HubTab({ vm }: HubTabProps) {
         <button
           type="button"
           onClick={() => setAiSheetOpen(true)}
-          className="p-3.5 rounded-[22px] bg-gradient-to-br from-emerald-600/20 via-card-bg to-teal-500/10 border border-emerald-500/30 text-left space-y-1 active:scale-[0.98] transition cursor-pointer"
+          className="p-3.5 rounded-[22px] bg-gradient-to-br from-teal-600/20 via-card-bg to-emerald-500/10 border border-teal-500/30 text-left space-y-1 active:scale-[0.98] transition cursor-pointer"
         >
           <Camera size={22} weight="duotone" className="text-tone-emerald" />
           <p className="text-xs font-extrabold text-text-main">
@@ -134,11 +164,17 @@ export function HubTab({ vm }: HubTabProps) {
           <p className="text-xs font-extrabold text-text-main">
             Back Tap &amp; SMS
           </p>
-          <p className="text-[11px] text-text-sub">Clipboard [VIBEVÍ] chuẩn iOS</p>
+          <p className="text-[11px] text-text-sub">8 ngân hàng &amp; [VIBEVÍ]</p>
         </button>
       </div>
 
-      {/* 2. HŨ TÍCH LŨY PHONG BÌ (SINKING FUNDS) */}
+      {/* 2. BỘ GIẢ LẬP WHAT-IF (CÓ TRẢ GÓP 0% 3/6/12 THÁNG) */}
+      <WhatIfSimulatorSection vm={vm} />
+
+      {/* 3. NGÂN SÁCH SỰ KIỆN THEO #TAG */}
+      <EventBudgetsSection vm={vm} />
+
+      {/* 4. HŨ TÍCH LŨY PHONG BÌ (SINKING FUNDS) */}
       <SavingsJarsSection vm={vm} />
 
       {/* 3. SỔ NỢ KÉP & VIETQR */}
@@ -244,7 +280,7 @@ export function HubTab({ vm }: HubTabProps) {
 
         <Button className="w-full" onClick={() => setBackupImportOpen(true)}>
           <ShieldCheck size={17} weight="bold" />
-          Mở Trung tâm Sao lưu / Khôi phục &amp; Excel CSV
+          Sao lưu, Khôi phục &amp; Xuất CSV
         </Button>
 
         {settings.lastBackupAt && (
@@ -267,7 +303,7 @@ export function HubTab({ vm }: HubTabProps) {
               disabled={busy}
               onClick={() => void handleOpenDemo()}
             >
-              🧪 Chuyển sang Sandbox Minh họa (Không đụng sổ thật)
+              🧪 Mở Sandbox Minh họa
             </Button>
           ) : (
             <div className="space-y-2">
@@ -346,13 +382,30 @@ export function HubTab({ vm }: HubTabProps) {
               Chế độ Ẩn số tiền (Privacy Blur)
             </p>
             <p className="text-[11px] text-text-sub">
-              Khóa toàn bộ con số trên mọi màn hình &amp; thẻ chia sẻ
+              Khóa toàn bộ con số, bát phở &amp; thẻ chia sẻ
             </p>
           </div>
           <Switch
             checked={settings.privacyMode}
             onCheckedChange={(checked) =>
               void updateSettings({ privacyMode: checked })
+            }
+          />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold text-text-main">
+              Che số tiền trong Ghi chú tự do
+            </p>
+            <p className="text-[11px] text-text-sub">
+              Tự ẩn các chuỗi như &ldquo;45k&rdquo;, &ldquo;500.000đ&rdquo; khi bật Privacy Mode
+            </p>
+          </div>
+          <Switch
+            checked={settings.redactNotesInPrivacyMode ?? true}
+            onCheckedChange={(checked) =>
+              void updateSettings({ redactNotesInPrivacyMode: checked })
             }
           />
         </div>

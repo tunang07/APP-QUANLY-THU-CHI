@@ -76,9 +76,31 @@ export async function ensureTenantInitialized(tenant: DbTenant): Promise<void> {
     if (!existingSettings) {
       await db.settings.put({ ...DEFAULT_USER_SETTINGS });
     }
+    const defaults = createDefaultLedgerAccounts();
     const accountCount = await db.accounts.count();
     if (accountCount === 0) {
-      await db.accounts.bulkPut(createDefaultLedgerAccounts());
+      await db.accounts.bulkPut(defaults);
+    } else {
+      // Tự động bổ sung 2 ví chính VietinBank & Agribank và xếp đầu danh sách trên sổ nâng cấp từ v2.0
+      for (const reqId of ['wallet_vtb', 'wallet_agb']) {
+        const exists = await db.accounts.get(reqId);
+        const defAcc = defaults.find((a) => a.id === reqId);
+        if (!exists && defAcc) {
+          await db.accounts.put(defAcc);
+        }
+      }
+      const existingCash = await db.accounts.get('wallet_cash');
+      if (existingCash && existingCash.sortOrder === 1) {
+        await db.accounts.update('wallet_cash', { sortOrder: 3 });
+      }
+      const existingVcb = await db.accounts.get('wallet_vcb');
+      if (existingVcb && existingVcb.sortOrder === 2) {
+        await db.accounts.update('wallet_vcb', { sortOrder: 6 });
+      }
+      const existingMb = await db.accounts.get('wallet_mb');
+      if (existingMb && existingMb.sortOrder === 3) {
+        await db.accounts.update('wallet_mb', { sortOrder: 7 });
+      }
     }
   });
 }
